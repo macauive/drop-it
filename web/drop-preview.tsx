@@ -1,20 +1,22 @@
 import { useState } from "react";
-import { FileText, Image as ImageIcon, Link as LinkIcon } from "lucide-react";
+import { siteMark } from "./site-marks.js";
+import { FileText, Image as ImageIcon } from "lucide-react";
 
 export function DropPreview({
   sourceId,
   hasImage,
-  hasLink,
+  host,
   enabled,
   size = "list",
 }: {
   sourceId: string;
   hasImage: boolean;
-  hasLink: boolean;
+  host: string;
   enabled: boolean;
   size?: "list" | "grid";
 }) {
   const [failedSource, setFailedSource] = useState("");
+  const mark = host && !hasImage ? siteMark(host) : null;
   const preview = enabled && hasImage && failedSource !== sourceId;
   return (
     <span className="drop-preview" aria-hidden="true">
@@ -29,15 +31,19 @@ export function DropPreview({
           decoding="async"
           onError={() => setFailedSource(sourceId)}
         />
+      ) : mark ? (
+        <span className={`site-mark site-${mark.tone}`}>
+          {mark.path ? (
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <path d={mark.path} />
+            </svg>
+          ) : (
+            mark.letter
+          )}
+        </span>
       ) : (
         <span className="item-icon">
-          {hasImage ? (
-            <ImageIcon size={21} />
-          ) : hasLink ? (
-            <LinkIcon size={21} />
-          ) : (
-            <FileText size={21} />
-          )}
+          {hasImage ? <ImageIcon size={21} /> : <FileText size={21} />}
         </span>
       )}
     </span>

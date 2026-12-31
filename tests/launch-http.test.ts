@@ -445,3 +445,68 @@ test("preview traffic uses its own budget before authentication and private resp
     304,
   );
 });
+
+test("tag suggestions and pool totals respect owner, view and soft deletion across pages", async () => {
+  assert.equal(
+    (await request("/api/tags", "GET", undefined, null)).status,
+    401,
+  );
+  assert.equal((await request("/api/tags?view=invalid")).status, 400);
+  assert.equal((await request("/api/tags?owner=other")).status, 400);
+  const save = async (owner: number, tag: string) =>
+    built.library.save(owners[owner], {
+      title: tag,
+      requestId: randomUUID(),
+      category: "Facet samples",
+      tags: [tag],
+      source: { originalText: tag },
+    });
+  const first = await save(0, "first-sample");
+  const second = await save(0, "second-sample");
+  const removed = await save(0, "removed-sample");
+  await save(1, "foreign-sample");
+  await built.library.update(owners[0], {
+    id: first.item.id,
+    revision: 1,
+    isSaved: true,
+  });
+  await built.library.delete(owners[0], { id: removed.item.id, revision: 1 });
+  const facets = async (view: string, count: number, tags: string[]) => {
+    const result = await (
+      await request("/api/search", "POST", {
+        limit: 1,
+        query: "no matching text",
+        view,
+      })
+    ).json();
+    assert.equal(
+      result.poolCounts[result.categories.indexOf("Facet samples")],
+      count,
+    );
+    const suggestions: string[] = await (
+      await request("/api/tags?view=" + encodeURIComponent(view))
+    ).json();
+    assert.deepEqual(
+      suggestions.filter((tag) => tag.endsWith("-sample")).sort(),
+      tags,
+    );
+  };
+  await facets("All drops", 2, ["first-sample", "second-sample"]);
+  await facets("Saved", 1, ["first-sample"]);
+  await facets("Trash", 1, ["removed-sample"]);
+  const moved = await request("/api/items/" + second.item.id, "PATCH", {
+    category: "Moved samples",
+    revision: 1,
+  });
+  assert.equal(moved.status, 200);
+  assert.equal(
+    (
+      await request("/api/items/" + second.item.id, "PATCH", {
+        category: "Stale samples",
+        revision: 1,
+      })
+    ).status,
+    409,
+  );
+  await facets("All drops", 1, ["first-sample", "second-sample"]);
+});

@@ -682,20 +682,30 @@ function Capture({
               separately.
             </p>
           )}
-          <label>
-            Title
-            <input
-              value={captureTitle}
-              onChange={(e) => {
-                editedFields.current.add("title");
-                setTitle(e.target.value);
-                setTitleEdited(true);
+          <div className="capture-title-pool">
+            <label>
+              Title
+              <input
+                value={captureTitle}
+                onChange={(e) => {
+                  editedFields.current.add("title");
+                  setTitle(e.target.value);
+                  setTitleEdited(true);
+                }}
+                placeholder="Suggested from your source"
+                required
+                maxLength={200}
+              />
+            </label>
+            <CategoryField
+              value={category}
+              onChange={(value) => {
+                editedFields.current.add("category");
+                setCategory(value);
               }}
-              placeholder="Suggested from your source"
-              required
-              maxLength={200}
+              categories={categories}
             />
-          </label>
+          </div>
           <details
             className="capture-details"
             open={Boolean(initial || drafted || tagsInvalid)}
@@ -715,34 +725,24 @@ function Capture({
                 rows={2}
               />
             </label>
-            <div className="form-grid">
-              <CategoryField
-                value={category}
-                onChange={(value) => {
-                  editedFields.current.add("category");
-                  setCategory(value);
+            <label>
+              Tags
+              <input
+                value={tags}
+                onChange={(e) => {
+                  editedFields.current.add("tags");
+                  setTags(e.target.value);
                 }}
-                categories={categories}
+                placeholder="python, weekend"
+                maxLength={502}
+                aria-invalid={tagsInvalid}
               />
-              <label>
-                Tags
-                <input
-                  value={tags}
-                  onChange={(e) => {
-                    editedFields.current.add("tags");
-                    setTags(e.target.value);
-                  }}
-                  placeholder="python, weekend"
-                  maxLength={502}
-                  aria-invalid={tagsInvalid}
-                />
-                {tagsInvalid && (
-                  <span role="alert">
-                    Use up to 12 tags of 40 characters each.
-                  </span>
-                )}
-              </label>
-            </div>
+              {tagsInvalid && (
+                <span role="alert">
+                  Use up to 12 tags of 40 characters each.
+                </span>
+              )}
+            </label>
             <label>
               My notes
               <textarea
