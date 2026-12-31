@@ -7,6 +7,7 @@ import React, {
 } from "react";
 
 import { DropPreview } from "./drop-preview.js";
+import { PoolFilter } from "./pool-filter.js";
 import { poolTones } from "./pool-colors.js";
 import {
   LayoutSwitcher,
@@ -104,7 +105,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
   const [tag, setTag] = useState(""),
     [after, setAfter] = useState(""),
     [before, setBefore] = useState("");
-  const [poolDraft, setPoolDraft] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   // Preserve the host's selected mode when paging; new UI searches use both words and meaning.
   const [requestedSearchMode, setRequestedSearchMode] = useState<
@@ -315,7 +315,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
         setQuery(input.query ?? "");
         setSearchDraft(input.query ?? "");
         setView(input.view ?? "All drops");
-        setPoolDraft(null);
         setCategory(input.category ?? "");
         setTag(input.tag ?? "");
         setTagDraft(input.tag ?? "");
@@ -366,8 +365,12 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     setHasRequestedSearch(true);
     if (embedded) rememberEmbeddedView(value);
   };
+  const filterByPool = (name: string) => {
+    setCategory(name);
+    setOffset(0);
+    setHasRequestedSearch(true);
+  };
   const searchAllDrops = () => {
-    setPoolDraft(null);
     setCategory("");
     setTag("");
     setTagDraft("");
@@ -376,7 +379,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     changeView("All drops");
   };
   const clearFilters = () => {
-    setPoolDraft(null);
     setCategory("");
     setTag("");
     setTagDraft("");
@@ -551,12 +553,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 <button
                   key={name}
                   className={`nav-item ${category === name ? "active" : ""}`}
-                  onClick={() => {
-                    setPoolDraft(null);
-                    setCategory(category === name ? "" : name);
-                    setOffset(0);
-                    setHasRequestedSearch(true);
-                  }}
+                  onClick={() => filterByPool(category === name ? "" : name)}
                 >
                   <span
                     className={`pool-dot category-tag ${tones.get(name.toLowerCase())}`}
@@ -641,11 +638,27 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             </p>
           )}
           <div className="section-heading">
-            <div>
+            <div className="view-heading">
               <h1>
                 {viewName(view)}
                 {known && <span className="heading-count">{data.total}</span>}
               </h1>
+              <label className="mobile-view">
+                <select
+                  aria-label="Library view"
+                  value={view}
+                  onChange={(e) =>
+                    changeView(e.target.value as (typeof views)[number])
+                  }
+                >
+                  {views.map((value) => (
+                    <option key={value} value={value}>
+                      {viewName(value)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={17} aria-hidden="true" />
+              </label>
             </div>
             <div className="heading-actions">
               <LayoutSwitcher
@@ -679,119 +692,72 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             onSubmit={(event) => {
               event.preventDefault();
               setRequestedSearchMode(modeDraft);
-              if (poolDraft !== null) {
-                setCategory(poolDraft.trim());
-                setPoolDraft(null);
-              }
               setQuery(searchDraft.trim());
               setTag(tagDraft.trim());
               setOffset(0);
               refresh();
             }}
           >
-            <div className="search-controls">
-              <label className="search">
-                <Search size={18} />
-                <input
-                  aria-label="Search your library"
-                  placeholder="Search drops"
-                  title="Search your saved text. AI search is optional in Settings."
-                  value={searchDraft}
-                  maxLength={300}
-                  onChange={(e) => {
-                    setSearchDraft(e.target.value);
-                  }}
-                />
-                {query &&
-                searchDraft.trim() === query &&
-                modeDraft === requestedSearchMode &&
-                tagDraft.trim() === tag &&
-                poolDraft === null ? (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Clear search"
-                    title="Clear search"
-                    onClick={() => {
-                      setQuery("");
-                      setSearchDraft("");
-                      setOffset(0);
-                      setHasRequestedSearch(true);
-                    }}
-                  >
-                    <X size={15} />
-                  </button>
-                ) : (
-                  <button
-                    className="icon-button"
-                    type="submit"
-                    aria-label="Run search"
-                    title="Search"
-                    disabled={loading}
-                  >
-                    <ArrowRight size={17} />
-                  </button>
-                )}
-              </label>
-              <button
-                type="button"
-                className="filter-toggle"
-                aria-expanded={filtersOpen}
-                aria-controls="search-options"
-                aria-label="Filters"
-                title={
-                  data.aiAvailable && data.aiSearchEnabled
-                    ? "Filters and search mode"
-                    : "Filters"
-                }
-                onClick={() => setFiltersOpen((open) => !open)}
-              >
-                <SlidersHorizontal size={18} aria-hidden="true" />
-                <span>Filters</span>
-              </button>
-            </div>
-            <label className="select-wrap">
-              <select
-                aria-label="Pool"
-                value={category}
+            <label className="search">
+              <Search size={18} />
+              <input
+                aria-label="Search your library"
+                placeholder="Search drops"
+                title="Search your saved text. AI search is optional in Settings."
+                value={searchDraft}
+                maxLength={300}
                 onChange={(e) => {
-                  setPoolDraft(null);
-                  setCategory(e.target.value);
-                  setOffset(0);
-                  setHasRequestedSearch(true);
+                  setSearchDraft(e.target.value);
                 }}
-              >
-                <option value="">All pools</option>
-                {[
-                  ...new Set([
-                    ...data.categories,
-                    ...(category ? [category] : []),
-                  ]),
-                ].map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-              <ChevronDown size={14} />
+              />
+              {query &&
+              searchDraft.trim() === query &&
+              modeDraft === requestedSearchMode &&
+              tagDraft.trim() === tag ? (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Clear search"
+                  title="Clear search"
+                  onClick={() => {
+                    setQuery("");
+                    setSearchDraft("");
+                    setOffset(0);
+                    setHasRequestedSearch(true);
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              ) : (
+                <button
+                  className="icon-button"
+                  type="submit"
+                  aria-label="Run search"
+                  title="Search"
+                  disabled={loading}
+                >
+                  <ArrowRight size={17} />
+                </button>
+              )}
             </label>
-            <label className="select-wrap mobile-view">
-              <select
-                aria-label="Library view"
-                value={view}
-                onChange={(e) =>
-                  changeView(e.target.value as (typeof views)[number])
-                }
-              >
-                {views.map((value) => (
-                  <option key={value} value={value}>
-                    {viewName(value)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={14} />
-            </label>
+            <button
+              type="button"
+              className="filter-toggle"
+              aria-expanded={filtersOpen}
+              aria-controls="search-options"
+              aria-label="Filters"
+              title={
+                data.aiAvailable && data.aiSearchEnabled
+                  ? "Filters and search mode"
+                  : "Filters"
+              }
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal size={18} aria-hidden="true" />
+              <span>Filters</span>
+            </button>
           </form>
-          {(poolDraft !== null ||
-            searchDraft.trim() !== query ||
+          {(searchDraft.trim() !== query ||
             tagDraft.trim() !== tag ||
             modeDraft !== requestedSearchMode) && (
             <p className="pending-query" role="status">
@@ -840,16 +806,12 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               </label>
             )}
             <div className="form-grid">
-              <label>
-                Exact pool name
-                <input
-                  form="search-form"
-                  maxLength={60}
-                  placeholder="Find any pool by name"
-                  value={poolDraft ?? category}
-                  onChange={(e) => setPoolDraft(e.target.value)}
-                />
-              </label>
+              <PoolFilter
+                categories={data.categories}
+                value={category}
+                tones={tones}
+                onChange={filterByPool}
+              />
               <label>
                 Tag
                 <input
@@ -916,7 +878,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                     setSearchDraft(title);
                     setQuery(title);
                     setView("All drops");
-                    setPoolDraft(null);
                     setCategory("");
                     setTag("");
                     setTagDraft("");

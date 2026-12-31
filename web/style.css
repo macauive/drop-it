@@ -390,26 +390,6 @@ p {
   height: 24px;
   min-height: 24px;
 }
-.select-wrap {
-  position: relative;
-  width: 154px;
-  flex: none;
-  display: flex;
-  justify-content: center;
-}
-.select-wrap select {
-  appearance: none;
-  font-size: 12px;
-  padding: 11px 30px 11px 12px;
-  font-weight: 400;
-  border-color: var(--line);
-}
-.select-wrap svg {
-  position: absolute;
-  right: 10px;
-  pointer-events: none;
-  color: var(--muted);
-}
 .mobile-view {
   display: none;
 }
@@ -1317,11 +1297,7 @@ html[data-theme="dark"] .layout-icon .drop-preview {
     font-size: 25px;
   }
   .filters {
-    flex-wrap: wrap;
     gap: 9px;
-  }
-  .select-wrap {
-    width: calc(50% - 5px);
   }
   .mobile-view {
     display: flex;

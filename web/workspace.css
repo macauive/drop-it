@@ -37,7 +37,8 @@
   overflow: hidden;
   min-width: 0;
 }
-.pool-nav .pool-dot.category-tag {
+.pool-nav .pool-dot.category-tag,
+.pool-menu .pool-dot.category-tag {
   padding: 0;
   background: transparent;
   font-size: 11px;
@@ -68,11 +69,31 @@
 .filters {
   margin-bottom: 12px;
 }
-.search-controls {
+.view-heading {
+  position: relative;
   display: flex;
-  flex: 1;
-  min-width: 0;
-  gap: inherit;
+  align-items: center;
+  gap: 4px;
+}
+.mobile-view {
+  justify-content: center;
+  min-height: var(--touch);
+  color: var(--muted);
+}
+.mobile-view select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.mobile-view svg {
+  pointer-events: none;
+}
+.view-heading:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 .filters .filter-toggle {
   flex: none;
@@ -84,12 +105,7 @@
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-@media (max-width: 650px) {
-  .filters .search-controls {
-    flex-basis: 100%;
-  }
-}
-@media (max-width: 710px) {
+@media (max-width: 450px) {
   .filters .filter-toggle {
     width: 46px;
     padding: 0;
@@ -100,15 +116,13 @@
 }
 .filters .search,
 .filters .filter-toggle,
-.select-wrap select,
 .layout-switcher,
 button.primary,
 .panel input,
 .panel textarea {
   border-radius: var(--radius);
 }
-.filters .search,
-.filters select {
+.filters .search {
   height: 46px;
 }
 .filters .search input {
@@ -124,7 +138,8 @@ button.primary,
   font-weight: 550;
   line-height: 1.5;
 }
-.search-options label {
+.search-options label,
+.pool-filter {
   margin-block: 10px;
   min-width: 0;
 }
@@ -133,12 +148,96 @@ button.primary,
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  .search-options .form-grid label {
+  .search-options .form-grid label,
+  .pool-filter {
     margin: 0;
   }
 }
-.search-options button {
+.search-options > button {
   margin-right: 8px;
+}
+.pool-filter {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+}
+.search-options .pool-filter label {
+  margin: 0;
+}
+.pool-filter > button {
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pool-filter > button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pool-filter svg {
+  flex: none;
+}
+.pool-menu {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+}
+.pool-query {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.pool-query svg {
+  color: var(--muted);
+}
+.pool-menu .pool-query input {
+  background: transparent;
+  border: 0;
+  padding: 12px 0;
+  outline: none;
+}
+.pool-menu:focus-within {
+  border-color: var(--accent);
+}
+.pool-menu ul {
+  list-style: none;
+  padding: 4px;
+  margin: 0;
+  overflow-y: auto;
+  max-height: min(316px, 36dvh);
+  overscroll-behavior: contain;
+}
+.pool-menu li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 16px;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  min-height: var(--touch);
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.pool-menu ul:not(:has(li:hover)) li[data-active="true"],
+.pool-menu li:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.pool-menu li[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.pool-menu p {
+  color: var(--muted);
+  margin: 0 12px 14px;
 }
 .pending-query,
 .result-status {
@@ -439,7 +538,7 @@ button.primary,
   }
   .app input,
   .app select,
-  .filters .select-wrap select {
+  .pool-filter > button {
     font-size: 16px;
   }
   .item-list .item-title {

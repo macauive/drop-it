@@ -33,6 +33,7 @@
     const toggleBox = filters.getBoundingClientRect();
     if (
       !options.hidden ||
+      find("#search-form select") ||
       toggleBox.left < searchBox.right ||
       Math.abs(toggleBox.top - searchBox.top) > 1 ||
       toggleBox.right > window.innerWidth
@@ -159,6 +160,42 @@
       "bookmark",
     );
     if (document.activeElement !== ribbon) throw new Error("bookmark focus");
+    filters.click();
+    await until(() => !options.hidden, "reopen filters");
+    const pool = options.querySelector(".pool-filter > button");
+    if (pool?.textContent !== "All pools") throw new Error("pool in filters");
+    pool.click();
+    const picker = await until(
+      () => find('.pool-filter [role="combobox"]'),
+      "pool search",
+    );
+    const name = row.querySelector(".category-tag").textContent;
+    set(picker, name.toLowerCase());
+    const match = await until(() => {
+      const choices = document.querySelectorAll('.pool-filter [role="option"]');
+      return (
+        choices.length === 1 &&
+        choices[0].textContent.includes(name) &&
+        choices[0]
+      );
+    }, "find pool");
+    match.click();
+    await until(
+      () =>
+        pool.textContent === name &&
+        find(".filter-chip")?.textContent.includes(name),
+      "select pool",
+    );
+    pool.click();
+    (
+      await until(() => find('.pool-filter [role="option"]'), "all pools")
+    ).click();
+    await until(
+      () => pool.textContent === "All pools" && !find(".filter-chip"),
+      "clear pool",
+    );
+    filters.click();
+    await until(() => options.hidden, "close pool filters");
     open.click();
     const duplicate = await until(
       () => find(".capture textarea"),
@@ -183,7 +220,7 @@
     );
     document.title = "Passed browser checks";
     status.textContent =
-      "Passed · settings, session controls, pool order, capture, edit, Back, layout, bookmark focus and duplicate reset";
+      "Passed · settings, session controls, pool order and filtering, capture, edit, Back, layout, bookmark focus and duplicate reset";
     await fetch("/verification/passed", { method: "POST" });
   } catch (error) {
     document.title = "Failed · " + error.message;
