@@ -1,0 +1,112 @@
+<output id="verification" role="status">Checking library…</output>
+<script type="module">
+  // Disposable fixture only. Never served by the application.
+
+  const status = document.querySelector("#verification");
+  const find = (selector) => document.querySelector(selector);
+  async function until(check, label) {
+    const deadline = performance.now() + 8000;
+    while (performance.now() < deadline) {
+      const result = check();
+      if (result) return result;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    throw new Error(label);
+  }
+  function set(element, value) {
+    const setter = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(element),
+      "value",
+    ).set;
+    setter.call(element, value);
+    element.dispatchEvent(
+      new window.Event("input", { bubbles: true }),
+    );
+  }
+  try {
+    const note = "Synthetic journey " + crypto.randomUUID();
+    const open = await until(
+      () => find('[aria-label="New drop"]'),
+      "library startup",
+    );
+    open.click();
+    const text = await until(() => find(".capture textarea"), "manual capture");
+    if (text !== document.activeElement)
+      throw new Error("capture focus");
+    set(text, note);
+    (
+      await until(() => find(".capture .primary:enabled"), "save enabled")
+    ).click();
+    (
+      await until(() => find('[aria-label="Edit item"]'), "open saved drop")
+    ).click();
+    await until(() => find(".edit-form"), "edit form");
+    set(find(".edit-form input"), note + " revised");
+    const fields = document.querySelectorAll(
+      ".edit-form textarea",
+    );
+    set(fields[1], "Synthetic note");
+    (
+      await until(
+        () => find(".edit-form .primary:enabled"),
+        "save changes enabled",
+      )
+    ).click();
+    await until(
+      () =>
+        find(".detail-title")?.textContent === note + " revised" &&
+        find("dialog")?.innerText.includes("Synthetic note"),
+      "combined edit",
+    );
+    window.history.back();
+    await until(
+      () =>
+        !find("dialog") &&
+        find(".item-title")?.textContent === note + " revised",
+      "back to list",
+    );
+    const row = find(".item-row");
+    if (
+      row.getBoundingClientRect().top >= 844 ||
+      document.documentElement.scrollWidth > window.innerWidth
+    )
+      throw new Error("phone layout");
+    const ribbon = find(".item-row .save-ribbon");
+    ribbon.focus();
+    ribbon.click();
+    await until(
+      () => ribbon.getAttribute("aria-pressed") === "true",
+      "bookmark",
+    );
+    if (document.activeElement !== ribbon)
+      throw new Error("bookmark focus");
+    open.click();
+    const duplicate = await until(
+      () => find(".capture textarea"),
+      "second capture",
+    );
+    set(duplicate, note);
+    (
+      await until(
+        () => find(".capture .primary:enabled"),
+        "duplicate save enabled",
+      )
+    ).click();
+    await until(
+      () => find(".capture")?.innerText.includes("Create another copy"),
+      "duplicate review",
+    );
+    set(duplicate, note + " new");
+    await until(
+      () => !find(".capture").innerText.includes("Create another copy"),
+      "stale duplicate approval",
+    );
+    document.title="Passed browser checks";
+    status.textContent =
+      "Passed · manual capture, combined edit, Back, phone layout, bookmark focus and duplicate reset";
+    await fetch("/verification/passed", { method: "POST" });
+  } catch (error) {
+    document.title="Failed · "+error.message;
+    status.textContent = "Failed · " + error.message;
+  }
+</script>

@@ -38,6 +38,7 @@ async function run(input: Input) {
     if (input.mode === "slow-export") {
       manager = new Portability(db);
       const lines: string[] = [];
+      const aborted=new AbortController();
       let first = true,
         rejected = false;
       try {
@@ -49,15 +50,20 @@ async function run(input: Input) {
             // Real wall-clock pause exceeds the pool's 15-second PostgreSQL
             // idle-transaction budget and models a blocked client download.
             await delay(17000);
+            // The snapshot is staged before the network write. A client
+            // disconnect, rather than an idle DB transaction, ends the stream.
+            assert.equal((await db.query("SELECT 1")).rows.length,1);
+            aborted.abort();
           }
-        });
-      } catch {
+        },aborted.signal);
+      } catch(error) {
+        assert.equal((error as Error).name,"AbortError");
         rejected = true;
       }
       assert.equal(
         rejected,
         true,
-        "stalled export must fail after its database snapshot is lost",
+        "aborted staged export must never emit a completion marker",
       );
       assert.equal(
         lines.some((line) => JSON.parse(line).type === "end"),

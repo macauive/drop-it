@@ -123,12 +123,23 @@ function controls() {
   $("preview").hidden = connected || !draft || Boolean(draft.saved);
   if (!draft) $("kind").textContent = "CAPTURE";
   $("success").hidden = !draft?.saved;
+  $("suggest").disabled =
+    busy || Boolean(draft?.attempt) || retrieving || Boolean(confirming);
+  $("suggest").textContent = retrieving
+    ? "Suggesting…"
+    : draft?.retrieval || draft?.preparationNotice
+      ? "Retry retrieval"
+      : "Suggest details";
+  $("link-only").hidden = !draft?.retrieval || Boolean(draft?.attempt);
+  $("link-only").disabled = busy || Boolean(confirming);
   $("save").disabled = !connected || busy || !draft || Boolean(confirming);
   $("save").textContent = busy
     ? "Working…"
     : draft?.attempt
       ? "Retry save"
-      : "Save drop";
+      : retrieving
+        ? "Save now"
+        : "Save drop";
   for (const id of ["connect", "disconnect", "new-capture", "discard"])
     $(id).disabled = busy || Boolean(confirming);
   $("again").disabled = busy;
@@ -170,7 +181,7 @@ function showDraft(next) {
   else if (captureNotice(next)) notice(captureNotice(next));
   suggestTags();
   controls();
-  void prepareCapture();
+  if ($("auto-suggest").checked) void prepareCapture();
 }
 function options(id, entries) {
   $(id).replaceChildren(
@@ -442,14 +453,61 @@ $("again").addEventListener("click", async () => {
     focusCapture();
   }
 });
+function invalidateApproval() {
+  $("duplicates").hidden = true;
+  $("allow-duplicate").checked = false;
+  $("duplicate-links").replaceChildren();
+  notice();
+}
+try {
+  $("auto-suggest").checked = localStorage.getItem("suggest-on-open") === "yes";
+} catch {
+  /* Disabled storage means manual capture. */
+}
+$("auto-suggest").onchange = () => {
+  try {
+    localStorage.setItem(
+      "suggest-on-open",
+      $("auto-suggest").checked ? "yes" : "no",
+    );
+  } catch {
+    notice("This preference could not be remembered.");
+  }
+};
+$("suggest").onclick = () => {
+  invalidateApproval();
+  void prepareCapture(true);
+};
+$("link-only").onclick = async () => {
+  if (!draft || busy || draft.attempt) return;
+  const id = draft.id;
+  retrievalGeneration++;
+  retrieving = false;
+  invalidateApproval();
+  try {
+    await call("cancel-retrieval", { id, remove: true });
+    if (draft?.id !== id) return;
+    draft.retrieval = undefined;
+    $("text").value = "";
+    persistDraft();
+    $("capture").requestSubmit();
+  } catch (error) {
+    notice(error.message);
+  }
+};
 function persistDraft() {
   if (!draft || draft.saved || draft.attempt || busy || confirming) return;
   const edited = values(),
     id = draft.id;
   renderContentStatus();
-  if (draft.retrieval && edited.url !== draft.retrieval.snapshot.requestedUrl) {
+  const prior = lastEdit && JSON.parse(lastEdit)[1];
+  if (prior && (prior.url !== edited.url || prior.text !== edited.text)) {
+    invalidateApproval();
+    retrievalGeneration++;
+    retrieving = false;
     draft.retrieval = undefined;
-    renderContentStatus();
+    draft.preparationNotice = "";
+    controls();
   }
   const snapshot = JSON.stringify([id, edited]);
   if (snapshot === lastEdit) return;
@@ -479,7 +537,7 @@ function persistDraft() {
   void writing.catch(() => {});
   suggestTags();
 }
-function prepareCapture() {
+function prepareCapture(retry = false) {
   if (
     !draft ||
     draft.saved ||
@@ -503,7 +561,7 @@ function prepareCapture() {
     try {
       await writing;
       if (generation !== retrievalGeneration || draft?.id !== id) return;
-      const next = await call("prepare", { id });
+      const next = await call("prepare", { id, retry });
       if (
         generation !== retrievalGeneration ||
         draft?.id !== id ||
@@ -549,17 +607,16 @@ $("capture").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!draft || busy || !identity.connected || confirming) return;
   persistDraft();
-  const ready = prepareCapture();
+  const pendingSuggestion = retrieving;
+  retrievalGeneration++;
+  retrieving = false;
   const id = draft.id;
   busy = true;
   controls();
   notice();
   try {
     await writing;
-    await ready;
-    // Source edits can invalidate a request already in flight. Prepare the
-    // latest source before freezing Save; completed captures are a local hit.
-    await prepareCapture();
+    if (pendingSuggestion) await call("cancel-retrieval", { id, remove: true });
     if (draft?.id !== id || !identity.connected) return;
     const result = await call("save", {
       id,

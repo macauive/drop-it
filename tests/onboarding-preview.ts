@@ -35,6 +35,14 @@ const built = createApp(
     },
   },
   await readFile(new URL("../dist/web/index.html", import.meta.url), "utf8"),
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  await readFile(
+    new URL("../dist/browser/index.html", import.meta.url),
+    "utf8",
+  ),
 );
 const owners = [randomUUID(), randomUUID()];
 const sessions: string[] = [];
@@ -51,7 +59,37 @@ await built.library.save(owners[1], {
   tags: [],
   source: { originalText: "Synthetic account isolation evidence." },
 });
+const browserPage = await readFile(
+  new URL("../dist/browser/index.html", import.meta.url),
+  "utf8",
+);
+const checks = await readFile(
+  new URL("./library-journey.html", import.meta.url),
+  "utf8",
+);
+const journey = browserPage.replace("</body>", () => checks + "</body>");
+
 const server = createServer((req, res) => {
+  if (req.url === "/verification") {
+    res.writeHead(200, {
+      "Set-Cookie": `drop_it_session=${sessions[0]}; HttpOnly; SameSite=Lax; Path=/`,
+      "Content-Type": "text/html",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy":
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+    });
+    res.end(journey);
+    return;
+  }
+  if (
+    req.url === "/verification/passed" &&
+    req.method === "POST" &&
+    req.headers.origin === origin
+  ) {
+    console.log("PASS library journey");
+    res.end();
+    return;
+  }
   const account =
     req.url === "/synthetic-new" ? 0 : req.url === "/synthetic-other" ? 1 : -1;
   if (account !== -1) {

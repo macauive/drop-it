@@ -1,3 +1,4 @@
+import { searchResultSchema, detailResultSchema } from "../shared/mcp-results.js";
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -281,4 +282,53 @@ test("portable export avoids legacy source/file amplification beyond the old JSO
   assert.equal(preview.files, 1);
   assert.equal(preview.fileBytes, original.length);
   await portability.discard(to, preview.previewId);
+});
+
+test("canonical lengths reject new overflows while historical URLs and tags round-trip", async () => {
+  const from = await owner(), to = await owner();
+  const url = "https://example.com/#" + "雪".repeat(230), tag = "İ".repeat(25);
+  for (const fields of [{source:{url}}, {tags:[tag]}])
+    await assert.rejects(library.save(from,{requestId:randomUUID(),title:"Overflow", ...fields}));
+  assert.equal(await count(from),0);
+  const {saved, bytes} = await sample(from);
+  await assert.rejects(library.update(from,{id:saved.item.id,revision:1,tags:[tag]}));
+  await db.query("UPDATE sources SET url=$2 WHERE owner=$1",[from,new URL(url).href]);
+  await db.query("UPDATE items SET tags=$2 WHERE owner=$1",[from,[tag.toLowerCase()]]);
+  await library.save(from,{requestId:randomUUID(),title:"Ordinary",source:{originalText:"control"}});
+  const preview = await portability.preview(to,input(await exportOf(from)),"ndjson");
+  assert.equal((await apply(to,preview)).imported,2);
+  const list = await library.search(to,{mode:"keyword"});
+  const restored = await library.get(to,list.items.find(i=>i.tags.length)!.id);
+  searchResultSchema.parse(JSON.parse(JSON.stringify(list)));
+  detailResultSchema.parse(JSON.parse(JSON.stringify(restored)));
+  assert.equal(restored.source.url,new URL(url).href);
+  assert.deepEqual(restored.item.tags,[tag.toLowerCase()]);
+  assert.deepEqual((await library.file(to,restored.source.id)).bytes,bytes);
+});
+
+test("100 text drops use batched reads and writes without the file lock, with bounded list previews", async()=>{
+ const from=await owner(),to=await owner();
+ for(let n=0;n<100;n++){
+   await library.save(from,{requestId:randomUUID(),title:"Note "+n,source:{originalText:"Unique "+n},reviewedTranscription:"a".repeat(50000)});
+ }
+ const archive=await exportOf(from);
+ const statements:string[]=[];
+ const observe=(tx:Queryable):Queryable=>({query:(sql,params)=>{statements.push(sql);return tx.query(sql,params)}});
+ const manager=new Portability({...db,...observe(db),transaction:run=>db.transaction(tx=>run(observe(tx)))});
+ try{
+  const preview=await manager.preview(to,input(archive),"ndjson");
+  assert.equal(preview.items,100);
+  const reads=statements.length;
+  assert.ok(reads<=3);
+  await apply(to,preview,manager);
+  assert.ok(statements.length-reads<=10);
+  assert.ok(!statements.some(sql=>sql.includes("capacity_lock")));
+  const page=await library.search(to,{mode:"keyword"});
+  assert.equal(page.items.length,30);
+  assert.equal(page.items[0].reviewedTranscription,undefined);
+  assert.equal((await library.get(to,page.items[0].id)).item.reviewedTranscription?.length,50000);
+  const bytes=Buffer.byteLength(JSON.stringify(page));
+  assert.ok(bytes<100*1024);
+  console.info("Synthetic 100-drop import and 30-row list",{reads,applyCalls:statements.length-reads,bytes});
+ }finally{await manager.close()}
 });

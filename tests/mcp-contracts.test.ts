@@ -227,7 +227,9 @@ test("successful tool results validate, serialize DB timestamps and keep source 
       );
       if (call.name === "get_drop") {
         assert.equal(
-          result._meta?.fileData,
+          result._meta?.fileData,undefined);
+        const download=await client.callTool({...call,arguments:{...call.arguments,includeFile:true}});
+        assert.equal(download._meta?.fileData,
           `data:text/plain;base64,${Buffer.from("Synthetic original").toString("base64")}`,
         );
         assert.equal(

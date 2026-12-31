@@ -17,22 +17,14 @@ const brandMark = appIconSvg.replace(
   '<svg class="brand-icon" aria-hidden="true" ',
 );
 
-export const publicBrandStyles = `
+const tokens = readFileSync(
+  new URL("../shared/brand.css", import.meta.url),
+  "utf8",
+);
+export const publicBrandStyles = `${tokens}
     :root {
-      font-family:
-        Inter,
-        -apple-system,
-        BlinkMacSystemFont,
-        "Segoe UI",
-        sans-serif;
-      color: #242932;
       background: #f8f9fb;
       font-synthesis: none;
-      --blue: #1764c0;
-      --muted: #626c78;
-      --line: #e0e5ec;
-      --text: #242932;
-      --surface: #fff;
       color-scheme: light;
     }
     @media (prefers-color-scheme: dark) {
@@ -40,6 +32,7 @@ export const publicBrandStyles = `
         color: #f1f3f5;
         background: #090a0b;
         --blue: #82b8ff;
+        --focus: #a8ceff;
         --muted: #a3aab4;
         --line: #282c31;
         --text: #f1f3f5;
@@ -56,10 +49,10 @@ export const publicBrandStyles = `
     a {
       color: inherit;
       text-decoration: none;
-      text-underline-offset: 4px;
+      text-underline-offset: calc(var(--space) / 2);
     }
     a:focus-visible {
-      outline: 3px solid var(--blue);
+      outline: 3px solid var(--focus);
       outline-offset: 5px;
     }
     a:hover {

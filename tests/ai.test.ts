@@ -109,15 +109,29 @@ test("AI drafts use owned images, strip URL query data, and never save items", a
 });
 
 test("draft preview shares the image decode gate and releases AI capacity after rejection", async () => {
-  const bytes = await sharp({ create: { width: 6000, height: 4000, channels: 3, background: "white" } }).png().toBuffer();
+  const bytes = await sharp({
+    create: { width: 6000, height: 4000, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
   const uploaded = await library.upload(owner, bytes, "image/png");
   let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const holds = [withImageDecode(() => gate), withImageDecode(() => gate)];
   try {
-    await assert.rejects(library.draft(owner, { source: { attachmentId: uploaded.attachmentId } }), errorCode("FILE_BUSY"));
-  } finally { release(); await Promise.all(holds); }
-  const result = await library.draft(owner, { source: { attachmentId: uploaded.attachmentId } });
+    await assert.rejects(
+      library.draft(owner, { source: { attachmentId: uploaded.attachmentId } }),
+      errorCode("FILE_BUSY"),
+    );
+  } finally {
+    release();
+    await Promise.all(holds);
+  }
+  const result = await library.draft(owner, {
+    source: { attachmentId: uploaded.attachmentId },
+  });
   assert.equal(result.draft.title, draftResult.title);
 });
 
@@ -142,7 +156,11 @@ test("semantic search ranks synonyms, respects filters and owners, and caches em
     0,
   );
   await library.search(owner, { query: "herbs", mode: "semantic" });
-  assert.equal(calls.length, 3);
+  assert.equal(
+    calls.length,
+    2,
+    "repeat queries use the permission-scoped cache",
+  );
   const filtered = await library.search(owner, {
     query: "herbs",
     mode: "semantic",
@@ -165,7 +183,11 @@ test("semantic search ranks synonyms, respects filters and owners, and caches em
   );
   const before = calls.length;
   await library.search(owner, { query: "herbs", mode: "semantic" });
-  assert.equal(calls.length, before + 2);
+  assert.equal(
+    calls.length,
+    before + 1,
+    "only the edited document needs embedding",
+  );
   await library.delete(owner, { id: herb.item.id, revision: 2 });
   assert.equal(
     (
@@ -208,6 +230,7 @@ test("hybrid search includes low-similarity keywords, URLs, long source text and
     query: "herbs",
     category: topic,
     offset: 2,
+    ranking: found.ranking,
     limit: 1,
   });
   assert.equal(secondPage.total, 3);
@@ -572,4 +595,19 @@ test("provider rejects malformed drafts, refusals, vectors and upstream errors w
         error instanceof AppError && !error.message.includes(marker),
     );
   }
+});
+
+test("cancelled preparation does not start the draft provider", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const before = draftContexts.length;
+  await assert.rejects(
+    library.draft(
+      owner,
+      { source: { originalText: "Synthetic" } },
+      controller.signal,
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(draftContexts.length, before);
 });

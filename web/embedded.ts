@@ -1,9 +1,5 @@
-import {
-  App,
-  applyDocumentTheme,
-  applyHostStyleVariables,
-  type McpUiHostContext,
-} from "@modelcontextprotocol/ext-apps";
+import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+let sdk: typeof import("@modelcontextprotocol/ext-apps") | undefined;
 import { z } from "zod";
 import {
   idSchema,
@@ -19,6 +15,7 @@ import {
 } from "../shared/schema.js";
 import {
   detailResultSchema,
+  historicalSearchResultSchema,
   mcpErrorSchema,
   mcpOutputSchemas,
   type McpToolName,
@@ -69,6 +66,7 @@ export type EmbeddedPresentation =
       kind: "draft";
       source: NonNullable<SaveInput["source"]>;
       draft: DraftResult;
+      notice?: string;
       retrieval?: import("../shared/schema.js").CaptureDraftResult["retrieval"];
     }
   | { kind: "trashed"; id: string };
@@ -149,19 +147,26 @@ export function presentationFromResponse(
     context.success ? context.data.tool : toolName,
   );
   const args = context.success ? context.data.input : input;
-  const data = mcpOutputSchemas[name].parse(result.structuredContent);
   if (name === "search_drops")
     return {
       kind: "search",
       input: searchSchema.parse(args),
-      result: mcpOutputSchemas.search_drops.parse(data),
+      result: historicalSearchResultSchema.parse(result.structuredContent),
     };
+  const data = mcpOutputSchemas[name].parse(result.structuredContent);
   if (name === "draft_drop") {
     const output = mcpOutputSchemas.draft_drop.parse(data);
     return {
       kind: "draft",
       source: sourceInputSchema.parse(args.source),
       draft: output.draft,
+      ...(output.draftNotice || output.retrievalNotice
+        ? {
+            notice: [output.draftNotice, output.retrievalNotice]
+              .filter(Boolean)
+              .join(" "),
+          }
+        : {}),
       ...(output.retrieval ? { retrieval: output.retrieval } : {}),
     };
   }
@@ -419,15 +424,15 @@ export class EmbeddedController {
 
 function applyContext(context: McpUiHostContext) {
   if (typeof document === "undefined") return;
-  if (context.theme) applyDocumentTheme(context.theme);
+  if (context.theme) sdk?.applyDocumentTheme(context.theme);
   if (context.styles?.variables)
-    applyHostStyleVariables(context.styles.variables);
+    sdk?.applyHostStyleVariables(context.styles.variables);
   if (context.displayMode)
     document.documentElement.dataset.displayMode = context.displayMode;
 }
 const controller = new EmbeddedController(
   () =>
-    new App(
+    new sdk!.App(
       { name: "drop-it-library", version: "0.1.0" },
       {},
       { autoResize: false },
@@ -436,7 +441,10 @@ const controller = new EmbeddedController(
 );
 export const getEmbeddedState = controller.getState;
 export const subscribeEmbedded = controller.subscribe;
-export const connectEmbedded = controller.connect;
+export const connectEmbedded = async () => {
+  sdk ??= await import("@modelcontextprotocol/ext-apps");
+  return controller.connect();
+};
 export const requestEmbeddedFullscreen = controller.requestFullscreen;
 export const callEmbedded = controller.call;
 export const getEmbeddedBridge = controller.getBridge;

@@ -1,18 +1,7 @@
 :root {
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-  color: #242932;
   background: #fff;
   color-scheme: light;
-  --surface: #fff;
   --background: #f7f9fc;
-  --muted: #626c78;
-  --line: #e0e5ec;
-  --blue: #1764c0;
   --tint: #edf4fc;
 }
 * {
@@ -61,7 +50,7 @@ html.review body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space);
   white-space: nowrap;
 }
 .brand strong {
@@ -147,7 +136,7 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .connection {
@@ -319,7 +308,7 @@ details[open] summary {
 .check {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space);
   font-weight: 400;
 }
 .check input {
@@ -403,4 +392,20 @@ details[open] summary {
   max-height: 240px;
   overflow-y: auto;
   font: inherit;
+}
+
+.suggest-actions,
+.auto-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  flex-wrap: wrap;
+}
+.auto-choice input {
+  width: auto;
+  min-height: 20px;
+  accent-color: var(--accent, #285add);
+}
+.suggest-actions button {
+  min-height: 38px;
 }

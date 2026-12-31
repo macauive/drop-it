@@ -69,7 +69,6 @@
           id="url"
           name="url"
           type="url"
-          maxlength="2048"
           placeholder="https://…"
           required
         />
@@ -89,9 +88,18 @@
           aria-live="polite"
         ></p>
         <p class="field-help">
-          AI fills the summary, pool and tags automatically. Review and edit
-          before saving.
+          Suggestions send content and pool names to OpenAI. With no text,
+          Firecrawl may also receive the public link. Saving manually skips
+          suggestions.
         </p>
+        <div class="suggest-actions">
+          <button type="button" id="suggest">Suggest details</button>
+          <button type="button" id="link-only" hidden>Save link only</button>
+        </div>
+        <label class="auto-choice"
+          ><input type="checkbox" id="auto-suggest" /> Suggest automatically on
+          this device</label
+        >
         <div class="row">
           <div>
             <label for="category">Pool</label

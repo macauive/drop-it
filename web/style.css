@@ -1,19 +1,10 @@
+@import "../shared/brand.css";
 :root {
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-  color: #242932;
   background: #f8f9fb;
   font-size: 14px;
   font-synthesis: none;
   letter-spacing: 0;
-  --muted: #626c78;
   --line: #e6e9ed;
-  --accent: #1764c0;
-  --focus: #2678da;
   color-scheme: light;
 }
 * {
@@ -43,7 +34,7 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space);
   border: 1px solid #dce1e5;
   border-radius: 6px;
   background: white;
@@ -99,7 +90,7 @@ select {
 label {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space);
   font-size: 12px;
   font-weight: 600;
 }
@@ -297,7 +288,7 @@ p {
 }
 .top-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space);
   align-items: center;
 }
 .top-actions .primary {
@@ -1030,7 +1021,7 @@ html[data-theme="dark"] .layout-icon .drop-preview {
 .detail-section h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space);
   color: var(--muted);
   margin-bottom: 16px;
 }
@@ -1094,7 +1085,7 @@ html[data-theme="dark"] .layout-icon .drop-preview {
 .settings-loading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space);
   padding: 16px 0;
   font-size: 12px;
   color: var(--muted);
@@ -1119,7 +1110,7 @@ html[data-theme="dark"] .layout-icon .drop-preview {
 .security-settings h4 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space);
   margin: 0 0 10px;
   font-size: 12px;
 }
@@ -1133,7 +1124,7 @@ html[data-theme="dark"] .layout-icon .drop-preview {
 }
 .security-sessions li {
   display: grid;
-  gap: 8px;
+  gap: var(--space);
   padding: 14px 0;
   border-bottom: 1px solid var(--line);
   font-size: 11px;
@@ -1148,7 +1139,7 @@ html[data-theme="dark"] .layout-icon .drop-preview {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space);
 }
 .security-sessions button {
   justify-self: start;
@@ -1891,7 +1882,7 @@ html[data-theme="dark"] .notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space);
   margin: -10px 0 12px;
   color: var(--muted);
   font-size: 12px;

@@ -1,12 +1,19 @@
 import type { Plugin } from "vite";
 
-// Drop It's web page and MCP widget share one self-contained HTML artifact.
+// Only the MCP widget requires one self-contained HTML artifact.
 // Only Vite-generated script/stylesheet tags are rewritten; no glob matching.
 export function inlineWidget(): Plugin {
   return {
     name: "drop-it:inline-widget",
     apply: "build",
     enforce: "post",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        // Vite otherwise always externalizes icons referenced by HTML.
+        return html.replace(/(href="\.\/favicon\.(?:ico|svg))"/g, '$1?inline"');
+      },
+    },
     generateBundle: {
       order: "post",
       handler(_options, bundle) {

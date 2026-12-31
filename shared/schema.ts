@@ -121,29 +121,43 @@ export const securityInfoSchema = z
   })
   .strict();
 export type SecurityInfo = z.infer<typeof securityInfoSchema>;
-export const urlSchema = z
+const boundedUrl = (limit: number) =>
+  z
+    .string()
+    .trim()
+    .max(limit)
+    .url()
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          ["https:", "http:"].includes(url.protocol) &&
+          !url.username &&
+          url.href.length <= limit &&
+          !url.password
+        );
+      } catch {
+        return false;
+      }
+    }, "Use an HTTP or HTTPS URL without credentials.");
+export const urlSchema = boundedUrl(2048);
+// Historical limits were applied before URL percent encoding and case folding.
+export const archivedUrlSchema = boundedUrl(2048 * 9);
+const tagSchema = z
   .string()
   .trim()
-  .max(2048)
-  .url()
-  .refine((value) => {
-    try {
-      const url = new URL(value);
-      return (
-        ["https:", "http:"].includes(url.protocol) &&
-        !url.username &&
-        !url.password
-      );
-    } catch {
-      return false;
-    }
-  }, "Use an HTTP or HTTPS URL without credentials.");
+  .min(1)
+  .max(40)
+  .refine(
+    (tag) => tag.toLowerCase().length <= 40,
+    "Use up to 40 characters per normalized tag.",
+  );
 export const fieldsSchema = z.object({
   title: z.string().trim().min(1).max(200),
   summary: z.string().trim().max(4000).default(""),
   category: categorySchema.default("Uncategorized"),
   tags: z
-    .array(z.string().trim().min(1).max(40))
+    .array(tagSchema)
     .max(12)
     .default([])
     .transform((tags) => [...new Set(tags.map((tag) => tag.toLowerCase()))]),
@@ -170,7 +184,7 @@ export const draftResultSchema = z
     title: z.string().trim().min(1).max(200),
     summary: z.string().trim().max(4000),
     category: categorySchema,
-    tags: z.array(z.string().trim().min(1).max(40)).max(12),
+    tags: z.array(tagSchema).max(12),
     extractedText: z.string().max(12000),
     sourceUrl: z.union([urlSchema, z.literal("")]).default(""),
   })
@@ -211,6 +225,10 @@ export const searchSchema = z
     before: z.string().datetime().optional(),
     after: z.string().datetime().optional(),
     limit: z.number().int().min(1).max(100).default(30),
+    ranking: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     offset: z.number().int().min(0).max(100000).default(0),
   })
   .strict();
@@ -220,7 +238,7 @@ export const updateSchema = z
     summary: z.string().trim().max(4000).optional(),
     category: categorySchema.optional(),
     tags: z
-      .array(z.string().trim().min(1).max(40))
+      .array(tagSchema)
       .max(12)
       .transform((tags) => [...new Set(tags.map((tag) => tag.toLowerCase()))])
       .optional(),
@@ -277,6 +295,8 @@ export type Item = {
   reviewedTranscription?: string | null;
   transcriptionUpdatedAt?: string | null;
   transcriptionProvenance?: "original" | "reviewed";
+  excerpt?: string;
+  fileType?: string;
   matchType?: "keyword" | "semantic" | "both";
   matchSnippet?: string;
 };
@@ -297,6 +317,8 @@ export type SearchResult = {
   counts: Record<string, number>;
   categories: string[];
   aiAvailable: boolean;
+  pageAvailable?: boolean;
+  ranking?: string;
   aiSearchEnabled?: boolean;
   mode: "keyword" | "semantic" | "hybrid";
   searchNotice?: string;

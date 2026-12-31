@@ -40,14 +40,25 @@ test("ChatGPT linking preserves owner, encrypts credentials, signs in, and funds
       (await f.library.get(f.owner, before.item.id)).item.title,
       "Keep me",
     );
-    const signed = await f.begin(false, false, "");
+    assert.equal(
+      (
+        await f.request(
+          "/api/chatgpt/start",
+          "POST",
+          { drop: "https://example.org" },
+          "",
+        )
+      ).status,
+      400,
+    );
+    const signed = await f.begin(false, false, "", undefined, before.item.id);
     const login = await f.request(
       signed.callback,
       "GET",
       undefined,
       signed.browserCookie,
     );
-    assert.equal(login.headers.get("location"), "/");
+    assert.equal(login.headers.get("location"), `/?drop=${before.item.id}`);
     const newSession = login.headers
       .getSetCookie()
       .find((value) => value.startsWith("drop_it_session="))!

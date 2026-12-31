@@ -459,12 +459,13 @@ export class ChatGPT {
     // Even a disconnect or disabled configuration cannot switch this user to
     // the operator's key. Fetch credentials only when a draft is requested.
     return {
-      draft: async (context) => {
+      draft: async (context, signal) => {
+        signal?.throwIfAborted();
         const access = await this.access(owner);
         return new OpenAIProvider(
           { apiKey: access.token, model: access.model, chatgptPlan: true },
           this.transport,
-        ).draft(context);
+        ).draft(context, signal);
       },
       embed: async () => {
         throw new AppError(

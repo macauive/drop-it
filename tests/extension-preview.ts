@@ -495,7 +495,7 @@ server.on("request", async (req, res) => {
       const input = await readFile(
         resolve(
           root,
-          path.startsWith("/icons/")
+          path.startsWith("/icons/") || file === "popup.css"
             ? `dist/chrome-extension/${file}`
             : `extension/${file}`,
         ),

@@ -1,3 +1,4 @@
+import { batches, insertBatch } from "./import-batches.js";
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
@@ -235,7 +236,7 @@ type Stage = {
 };
 const v2ItemSchema = portableItemSchema
   .extend({
-    sourceUrl: z.string().max(2048).optional(),
+    sourceUrl: z.string().max(18432).optional(),
     hasImage: z.boolean().optional(),
     deleteAfter: portableDate.nullable().optional(),
     transcriptionProvenance: z.enum(["original", "reviewed"]).optional(),
@@ -605,9 +606,14 @@ export class Portability {
   }
   private included(stage: Stage) {
     const items = [...stage.items.values()].filter((item) => alive(item));
-    const sourceIds = new Set(items.map((item) => item.sourceId));
+    const bySource = new Map<string, { title: string; count: number }>();
+    for (const item of items) {
+      const current = bySource.get(item.sourceId);
+      if (current) current.count++;
+      else bySource.set(item.sourceId, { title: item.title, count: 1 });
+    }
     const sources = [...stage.sources.values()].filter((source) =>
-      sourceIds.has(source.id),
+      bySource.has(source.id),
     );
     const fileIds = new Set(
       sources.flatMap((source) =>
@@ -619,6 +625,7 @@ export class Portability {
     );
     return {
       items,
+      bySource,
       sources,
       files,
       fileBytes: files.reduce((sum, file) => sum + file.bytes, 0),
@@ -631,13 +638,10 @@ export class Portability {
         ),
     };
   }
-  private fingerprint(stage: Stage, source: PortableSource) {
+  private fingerprint(stage: Stage, source: PortableSource, title: string) {
     const fileHash = source.attachmentId
       ? stage.files.get(source.attachmentId)!.sha256
       : "";
-    const title =
-      [...stage.items.values()].find((item) => item.sourceId === source.id)
-        ?.title ?? "";
     return createHash("sha256")
       .update(
         JSON.stringify([
@@ -743,20 +747,24 @@ export class Portability {
       const included = this.included(stage);
       this.checkCapacity(await this.usage(this.db, owner), included);
       let duplicateItems = 0;
-      for (const source of included.sources) {
-        const result = await this.db.query(
-          `SELECT 1 FROM sources s WHERE s.owner=$1 AND (s.fingerprint=$2 OR ($3<>'' AND s.normalized_url=$3))
-          AND EXISTS(SELECT 1 FROM items i WHERE i.owner=s.owner AND i.source_id=s.id AND (i.trashed_at IS NULL OR i.trashed_at>now()-interval '7 days')) LIMIT 1`,
-          [
-            owner,
-            this.fingerprint(stage, source),
-            normalizeSourceUrl(source.url),
-          ],
+      for (const group of batches(included.sources, 250)) {
+        const candidates = group.map((source) => ({
+          id: source.id,
+          fingerprint: this.fingerprint(
+            stage,
+            source,
+            included.bySource.get(source.id)!.title,
+          ),
+          url: normalizeSourceUrl(source.url),
+        }));
+        const result = await this.db.query<{ id: string }>(
+          `SELECT c.id FROM jsonb_to_recordset($2::jsonb) AS c(id uuid,fingerprint text,url text)
+        WHERE EXISTS (SELECT 1 FROM sources s WHERE s.owner=$1 AND (s.fingerprint=c.fingerprint OR (c.url<>'' AND s.normalized_url=c.url))
+          AND EXISTS(SELECT 1 FROM items i WHERE i.owner=s.owner AND i.source_id=s.id AND (i.trashed_at IS NULL OR i.trashed_at>now()-interval '7 days')))`,
+          [owner, JSON.stringify(candidates)],
         );
-        if (result.rows.length)
-          duplicateItems += included.items.filter(
-            (item) => item.sourceId === source.id,
-          ).length;
+        for (const row of result.rows)
+          duplicateItems += included.bySource.get(row.id)!.count;
       }
       stage.busy = false;
       stage.ready = true;
@@ -814,7 +822,7 @@ export class Portability {
       throw new AppError(
         404,
         "IMPORT_EXPIRED",
-        "This import preview is unavailable or expired. Upload the archive again.",
+        "This preview expired or the server restarted. Upload the archive again. Previously completed imports remain saved.",
       );
     if (stage.busy)
       throw new AppError(
@@ -836,7 +844,6 @@ export class Portability {
           );
       };
       const result = await this.db.transaction(async (tx) => {
-        await tx.query("SELECT id FROM capacity_lock WHERE id=1 FOR UPDATE");
         const user = await tx.query(
           "SELECT id FROM users WHERE id=$1 FOR UPDATE",
           [owner],
@@ -877,31 +884,40 @@ export class Portability {
             ],
           );
         }
-        for (const source of included.sources) {
+        for (const group of batches(included.sources, 100)) {
           timeRemaining();
-          const id = randomUUID();
-          sources.set(source.id, id);
-          await tx.query(
-            "INSERT INTO sources(id,owner,original_text,url,normalized_url,attachment_id,fingerprint,created_at,page_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-            [
-              id,
-              owner,
-              source.originalText,
-              source.url,
-              normalizeSourceUrl(source.url),
-              source.attachmentId ? files.get(source.attachmentId) : null,
-              this.fingerprint(stage, source),
-              source.createdAt,
-              source.pageSnapshot ? JSON.stringify(source.pageSnapshot) : null,
-            ],
+          await insertBatch(
+            tx,
+            "sources",
+            group.map((source) => {
+              const id = randomUUID();
+              sources.set(source.id, id);
+              return [
+                id,
+                owner,
+                source.originalText,
+                source.url,
+                normalizeSourceUrl(source.url),
+                source.attachmentId ? files.get(source.attachmentId) : null,
+                this.fingerprint(
+                  stage,
+                  source,
+                  included.bySource.get(source.id)!.title,
+                ),
+                source.createdAt,
+                source.pageSnapshot
+                  ? JSON.stringify(source.pageSnapshot)
+                  : null,
+              ];
+            }),
           );
         }
-        for (const item of included.items) {
+        for (const group of batches(included.items, 100)) {
           timeRemaining();
-          await tx.query(
-            `INSERT INTO items(id,owner,source_id,title,summary,category,tags,notes,is_saved,trashed_at,revision,created_at,updated_at,reviewed_transcription,transcription_updated_at)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-            [
+          await insertBatch(
+            tx,
+            "items",
+            group.map((item) => [
               randomUUID(),
               owner,
               sources.get(item.sourceId),
@@ -917,9 +933,20 @@ export class Portability {
               item.updatedAt,
               item.reviewedTranscription,
               item.transcriptionUpdatedAt,
-            ],
+            ]),
           );
         }
+        // Own writes are visible here. Serialize only the final service-wide
+        // check and commit. Uploads acquire locks in the same owner-first order.
+        if (included.fileBytes) {
+          await tx.query("SELECT id FROM capacity_lock WHERE id=1 FOR UPDATE");
+          const usage = await tx.query<{ bytes: string }>(
+            "SELECT coalesce(sum(octet_length(bytes)::bigint),0) AS bytes FROM attachments",
+          );
+          if (Number(usage.rows[0].bytes) > this.limits.serviceAttachmentBytes)
+            throw limit();
+        }
+        timeRemaining();
         await tx.query(
           "INSERT INTO portability_imports(owner,request_id,archive_digest,item_count,source_count,file_count) VALUES($1,$2,$3,$4,$5,$6)",
           [

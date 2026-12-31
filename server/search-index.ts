@@ -1,3 +1,4 @@
+import { record } from "./operations.js";
 import { randomUUID } from "node:crypto";
 import type { Database } from "./db.js";
 import type { AIProvider } from "./ai.js";
@@ -65,30 +66,34 @@ export class SearchIndexer {
     if (!job) return;
     try {
       const scope = searchScopeSchema.parse(job.scope);
-      await this.withAI(job.owner, async (ai) => {
-        const deadline = Date.now() + 45000;
-        for (
-          let batch = 0;
-          batch < 8 && !this.closing && Date.now() < deadline;
-          batch++
-        ) {
-          const current = await this.db.query(
-            `UPDATE search_index_jobs SET locked_until=clock_timestamp()+interval '60 seconds'
+
+      const deadline = Date.now() + 45000;
+      for (
+        let batch = 0;
+        batch < 8 && !this.closing && Date.now() < deadline;
+        batch++
+      ) {
+        const current = await this.db.query(
+          `UPDATE search_index_jobs SET locked_until=clock_timestamp()+interval '60 seconds'
             WHERE owner=$1 AND lease_token=$2 AND scope=$3::jsonb AND epoch=$4 RETURNING owner`,
+          [job.owner, token, JSON.stringify(scope), job.epoch],
+        );
+        if (!current.rows.length) return;
+        const start = performance.now();
+        if (
+          !(await this.withAI(job.owner, (ai) =>
+            indexSearchBatch(this.db, ai, job.owner, scope, job.epoch),
+          ))
+        ) {
+          await this.db.query(
+            "DELETE FROM search_index_jobs WHERE owner=$1 AND lease_token=$2 AND scope=$3::jsonb AND epoch=$4",
             [job.owner, token, JSON.stringify(scope), job.epoch],
           );
-          if (!current.rows.length) return;
-          if (
-            !(await indexSearchBatch(this.db, ai, job.owner, scope, job.epoch))
-          ) {
-            await this.db.query(
-              "DELETE FROM search_index_jobs WHERE owner=$1 AND lease_token=$2 AND scope=$3::jsonb AND epoch=$4",
-              [job.owner, token, JSON.stringify(scope), job.epoch],
-            );
-            return;
-          }
+          return;
         }
-      });
+        record("index batch", performance.now() - start);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
     } catch (error) {
       if (error instanceof AppError && error.code === "AI_DISABLED")
         await this.db.query(

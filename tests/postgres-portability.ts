@@ -16,6 +16,7 @@ import {
   utimes,
 } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDatabase, migrate, type Database } from "../server/db.js";
@@ -25,7 +26,7 @@ import { archiveChunkBytes, previewLifetimeMs } from "../shared/portable.js";
 import { AppError } from "../server/errors.js";
 
 const run = promisify(execFile);
-const root = await mkdtemp("/private/tmp/drop-it-pg-portability-");
+const root = await mkdtemp(join(process.platform==="darwin"?"/private/tmp":tmpdir(),"drop-it-pg-portability-"));
 await chmod(root, 0o700);
 const cluster = join(root, "cluster"),
   socket = join(root, "socket"),
@@ -36,7 +37,7 @@ await Promise.all([
 ]);
 const previousTmpdir = process.env.TMPDIR;
 process.env.TMPDIR = staging;
-const binary = (name: string) => `/opt/homebrew/bin/${name}`;
+const binary = (name: string) => join(process.env.DROP_IT_PG_BIN??"/opt/homebrew/bin",name);
 let db: Database | undefined, portability: Portability | undefined;
 const children = new Set<ChildProcess>();
 let checks = 0;
@@ -203,7 +204,9 @@ try {
   );
   url.searchParams.set("host", socket);
   db = await openDatabase({ dataDir: root, databaseUrl: url.href });
-  await migrate(db);
+  await db.query("CREATE EXTENSION vector");
+  await db.query("CREATE EXTENSION pg_trgm");
+  await Promise.all([migrate(db),migrate(db)]);
   const library = new Library(db);
   portability = new Portability(db);
   const from = await owner(),
@@ -397,7 +400,7 @@ try {
   });
   assert.equal((await slow.exit).code, 0);
   pass(
-    "17-second export stall aborts without an end marker; actual application child survives and pool/export slot recover",
+    "disconnect after a 17-second export stall aborts without an end marker; actual application child survives and pool/export slot recover",
   );
 
   for (const mode of ["before-commit", "after-commit"] as const) {

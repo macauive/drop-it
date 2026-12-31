@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -274,6 +275,28 @@ test("share target accepts only bounded text/link drafts, escapes markup, and ne
   const before = await db.query<{ count: string }>(
     "SELECT count(*) FROM items",
   );
+  for (const text of [
+    "Derivation $$x+y=z$$ $& $1 < > &\n$5",
+    "雪".repeat(50000),
+  ]) {
+    const response = await fetch(origin + "/share", {
+      method: "POST",
+      body: new URLSearchParams({ text }),
+    });
+    assert.equal(response.status, 200);
+    const encoded = (await response.text())
+      .split('<template id="shared-drop">')[1]
+      .split("</template>")[0];
+    assert.equal(
+      JSON.parse(
+        encoded
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&amp;", "&"),
+      ).text,
+      text,
+    );
+  }
   const sharedText =
     '</template><script>window.syntheticAttack=true</script>& quoted "text"';
   const response = await fetch(origin + "/share", {
@@ -387,5 +410,38 @@ test("readiness returns bounded failure for a stalled database and recovers on t
   assert.deepEqual(
     await (await request("/ready", "GET", undefined, null)).json(),
     { ok: true },
+  );
+});
+
+test("preview traffic uses its own budget before authentication and private responses never cache", async () => {
+  const path = `/api/sources/${randomUUID()}/thumbnail`;
+  for (let i = 0; i < 240; i++) {
+    const response = await request(path, "GET", undefined, null);
+    assert.equal(response.status, 401);
+    await response.arrayBuffer();
+  }
+  assert.equal((await request(path, "GET", undefined, null)).status, 429);
+  const result = await request("/api/search", "POST", {});
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.equal((await request("/")).headers.get("cache-control"), "no-store");
+  const index = await readFile(
+    new URL("../dist/browser/index.html", import.meta.url),
+    "utf8",
+  );
+  const script = index.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  assert.ok(script);
+  const headers = (await request(script, "HEAD")).headers;
+  assert.match(headers.get("cache-control") ?? "", /immutable/);
+  assert.equal(
+    (
+      await request(script, "GET", undefined, null, {
+        // Explicitly revalidate. Node fetch otherwise injects no-cache for
+        // conditional headers, which forces Express to send a fresh body.
+        "Cache-Control": "max-age=0",
+        "If-None-Match": headers.get("etag")!,
+      })
+    ).status,
+    304,
   );
 });

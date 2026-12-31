@@ -5,7 +5,8 @@ export function suggestCaptureTitle(
   fileName?: string,
 ): string {
   const line = text.split(/\r?\n/).find((value) => value.trim());
-  if (line) return line.trim().replace(/\s+/g, " ").slice(0, 200);
+  if (line && /^https?:\/\/\S+$/i.test(text.trim()) && !url) url = text.trim();
+  else if (line) return line.trim().replace(/\s+/g, " ").slice(0, 200);
   if (url.trim()) {
     try {
       const parsed = new URL(url.trim());

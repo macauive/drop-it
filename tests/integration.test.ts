@@ -545,8 +545,10 @@ test("MCP SDK client can discover tools, authenticate, and enforce read-only sco
     arguments: { source: { originalText: "Must not call AI" } },
   });
   assert.equal(draftDenied.isError, true);
+  const previous = await client.readResource({uri:"ui://drop-it/library-v6.html"});
+  assert.equal(previous.contents[0].uri,"ui://drop-it/library-v6.html");
   const resource = await client.readResource({
-    uri: "ui://drop-it/library-v6.html",
+    uri: "ui://drop-it/library-v7.html",
   });
   assert.equal(resource.contents[0].mimeType, "text/html;profile=mcp-app");
   assert.deepEqual(resource.contents[0]._meta?.ui, {

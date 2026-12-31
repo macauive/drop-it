@@ -27,6 +27,8 @@ export function webUrl(value) {
     throw new Error(
       "Drop It captures HTTP and HTTPS pages without credentials in the address.",
     );
+  if (url.href.length > 2048)
+    throw new Error("The encoded link exceeds 2,048 characters.");
   return url.href;
 }
 
@@ -158,7 +160,9 @@ export function savePayload(draft, input, allowDuplicate = false) {
     source: {
       originalText: values.text,
       url: webUrl(values.url.trim()),
-      ...(draft.retrieval?.snapshot.requestedUrl === values.url.trim()
+      ...(draft.retrieval &&
+      webUrl(draft.retrieval.snapshot.requestedUrl) ===
+        webUrl(values.url.trim())
         ? { retrievalId: draft.retrieval.id }
         : {}),
     },

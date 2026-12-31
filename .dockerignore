@@ -16,3 +16,10 @@
 !release/review/
 !release/review/walkthrough-2026-10-03.mp4
 !release/review/walkthrough-0.1.1-2026-10-16.mp4
+!scripts/build-extension.mjs
+!extension/
+!extension/*.js
+!extension/popup.css
+!extension/popup.html
+!extension/public-key.txt
+!extension/manifest.json

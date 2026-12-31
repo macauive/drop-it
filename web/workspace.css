@@ -1,0 +1,423 @@
+/* Library and drawer rhythm. Theme colors inherit from the host or OS. */
+:root {
+  --surface: #fff;
+  --radius: 10px;
+  --touch: 44px;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: 24px 14px 16px;
+}
+.sidebar .brand {
+  margin-bottom: 34px;
+}
+.sidebar-label,
+.list-labels {
+  font-size: 11px;
+  letter-spacing: 0.075em;
+}
+.sidebar nav {
+  grid-template-columns: minmax(0, 1fr);
+}
+.nav-item {
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+.sidebar .pool-nav {
+  margin-top: 32px;
+  gap: 2px;
+}
+.pool-name,
+.tags .host {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.pool-nav .pool-dot.category-tag {
+  padding: 0;
+  background: transparent;
+  font-size: 11px;
+}
+.pool-nav input {
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.topbar {
+  height: 68px;
+}
+.library-content {
+  padding-top: 28px;
+  max-width: 1190px;
+}
+.section-heading {
+  margin-bottom: 20px;
+  align-items: center;
+}
+.section-heading h1 {
+  font-size: 30px;
+  letter-spacing: -0.035em;
+}
+.heading-count {
+  border-radius: 99px;
+  letter-spacing: 0;
+}
+.filters {
+  margin-bottom: 12px;
+}
+.filters .search,
+.select-wrap select,
+.layout-switcher,
+button.primary,
+.panel input,
+.panel textarea {
+  border-radius: var(--radius);
+}
+.filters .search,
+.filters select {
+  height: 46px;
+}
+.filters .search input {
+  font-size: 16px;
+}
+.search-options {
+  margin: 8px 0 14px;
+}
+.search-options > summary,
+.guide-compact > summary,
+.panel summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 550;
+  line-height: 1.5;
+}
+.search-options label {
+  margin-block: 10px;
+}
+.search-options button {
+  margin-right: 8px;
+}
+.pending-query,
+.result-status {
+  font-size: 14px;
+  color: var(--muted);
+}
+.result-status:not(:empty) {
+  margin: 10px 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.guide-compact {
+  font-size: 14px;
+  margin-block: 8px;
+}
+.guide-compact .getting-started {
+  margin-top: 12px;
+}
+.library-content section.onboarding-notice {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 4px 0 12px;
+}
+.library-content section.onboarding-notice .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.library-content section.onboarding-notice button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 6px;
+}
+.library-content section.onboarding-notice button:first-child {
+  color: var(--accent);
+}
+.item-list .item-row {
+  border-color: var(--line);
+}
+.item-list .item-row:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus);
+  border-radius: var(--radius);
+}
+.item-list .item-open:focus-visible {
+  outline-offset: -3px;
+}
+.item-list .item-title {
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+}
+.item-list .item-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.item-list .item-summary:empty {
+  display: none;
+}
+.item-list .tags,
+.item-list .category-tag,
+.item-list .item-date,
+.item-list .match-evidence {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.tags .deadline {
+  white-space: normal;
+  font-weight: 600;
+}
+.layout-icon .restore-row {
+  margin: 0 12px 12px;
+}
+.quick-note,
+.settings-nav,
+.auto-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.quick-note {
+  width: min(100%, 480px);
+}
+.quick-note input,
+.settings-nav select {
+  min-width: 0;
+  flex: 1;
+}
+.settings-nav {
+  position: sticky;
+  top: 72px;
+  z-index: 1;
+  background: var(--surface);
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-group:not([hidden]) {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.settings-group[hidden] {
+  display: none;
+}
+.panel-header {
+  font-size: 16px;
+  z-index: 2;
+}
+.panel-body {
+  font-size: 15px;
+}
+.panel-body label,
+.panel-body button,
+.panel-body p {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.panel-body input,
+.panel-body textarea,
+.panel-body select {
+  font-size: 16px;
+}
+.panel-body .field-note {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.panel .auto-choice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.auto-choice input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+}
+.capture .source-link {
+  display: block;
+  overflow: visible;
+}
+.capture .upload-area.compact-upload > .field-note {
+  display: block;
+  text-align: center;
+}
+.capture .upload-area.compact-upload {
+  min-height: 84px;
+  gap: 8px;
+}
+.capture .panel-actions,
+.edit-form > .primary {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+.capture .panel-actions {
+  background: var(--surface);
+  padding-bottom: 12px;
+}
+.edit-form > .primary {
+  bottom: 10px;
+}
+.panel .source-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  line-height: 1.6;
+}
+.panel .detail-title {
+  letter-spacing: -0.02em;
+}
+.panel .edit-form {
+  display: grid;
+  gap: 16px;
+}
+@media (max-width: 650px) {
+  .library-content,
+  .embedded .library-content {
+    padding: 18px 16px;
+  }
+  .section-heading h1 {
+    font-size: 24px;
+    gap: 8px;
+  }
+  .section-heading {
+    margin-bottom: 14px;
+  }
+  .top-actions .icon-button,
+  .layout-switcher .icon-button,
+  .item-list .save-ribbon,
+  .panel-header button,
+  .search .icon-button {
+    width: var(--touch);
+    height: var(--touch);
+  }
+  .panel button,
+  .app button,
+  .panel summary,
+  .app summary {
+    min-height: var(--touch);
+  }
+  .app summary,
+  .panel summary {
+    line-height: var(--touch);
+  }
+  .app input,
+  .app select,
+  .filters .select-wrap select {
+    font-size: 16px;
+  }
+  .item-list .item-title {
+    font-size: 15px;
+  }
+  .item-list .item-row {
+    gap: 6px;
+  }
+  .layout-compact .item-copy {
+    align-items: start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .layout-compact .tags {
+    max-width: 100%;
+  }
+  .layout-icon .item-copy {
+    padding-inline: 10px;
+  }
+  .item-list .item-open {
+    gap: 10px;
+  }
+  .panel-body {
+    padding: 18px;
+  }
+  .panel-header {
+    padding: 12px 18px;
+  }
+  .settings-nav {
+    top: 68px;
+  }
+  .settings-body .form-grid,
+  .panel .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .search-options,
+  .guide-compact {
+    margin-block: 0;
+  }
+  .guide-compact > summary {
+    overflow-wrap: anywhere;
+  }
+  .app .footer {
+    font-size: 12px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .section-heading h1 {
+    font-size: 21px;
+  }
+  .section-heading .heading-count {
+    display: none;
+  }
+  .layout-standard .drop-preview {
+    width: 40px;
+  }
+  .panel .settings-nav select {
+    padding-inline: 6px;
+  }
+}
+
+@media (min-width: 760px) {
+  .guide-compact:not([open]) {
+    display: inline-block;
+    vertical-align: middle;
+    margin: 0 22px 12px 0;
+  }
+  .library-content section.onboarding-notice {
+    display: inline-flex;
+    vertical-align: middle;
+  }
+}
+.app .result-status:not(:has(button)) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.app .result-status:has(button),
+.app .result-status[data-message="true"] {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  box-shadow: 0 4px 28px #0002;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 18px;
+  max-width: 90vw;
+  width: max-content;
+  height: auto;
+  clip-path: none;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}

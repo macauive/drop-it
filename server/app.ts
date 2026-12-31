@@ -1,3 +1,5 @@
+import { observeRequests } from "./operations.js";
+import { fileURLToPath } from "node:url";
 import express, {
   type Request,
   type Response,
@@ -5,7 +7,11 @@ import express, {
 } from "express";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
-import { adMeasurementEnabled, adMeasurementReference, reportAdConversion } from "./ad-measurement.js";
+import {
+  adMeasurementEnabled,
+  adMeasurementReference,
+  reportAdConversion,
+} from "./ad-measurement.js";
 import rateLimit from "express-rate-limit";
 import { proxyTrust } from "./proxy.js";
 import { DatabaseRateLimitStore } from "./rate-limit-store.js";
@@ -25,7 +31,6 @@ import { Library } from "./library.js";
 import { createMcpServer } from "./mcp.js";
 import { AppError } from "./errors.js";
 import {
-  searchSchema,
   idSchema,
   settingsSchema,
   currentPasswordSchema,
@@ -43,7 +48,7 @@ import { addPortabilityRoutes } from "./portability.js";
 import { sharedCaptureSchema } from "../shared/capture.js";
 import sharp from "sharp";
 import { appIconSvg } from "./public-brand.js";
-import { thumbnail } from "./thumbnails.js";
+import { addLibraryRoutes } from "./library-routes.js";
 import { stageLegacyExport } from "./export-file.js";
 import { addExtensionRoutes } from "./extension.js";
 import { Onboarding, extensionArchive } from "./onboarding.js";
@@ -70,8 +75,10 @@ export function createApp(
   chatgptTransport: typeof fetch = fetch,
   emailSender?: EmailSender,
   pageExtractor?: PageExtractor,
+  browserHtml = html,
 ) {
   const app = express();
+  if (config.production) app.use(observeRequests);
   const auth = new Auth(db, config);
   const onboarding = new Onboarding(db, config);
   const emailAuth = new EmailAuth(
@@ -102,7 +109,7 @@ export function createApp(
     maxAge: 7 * 86400000,
   };
   const scripts = [
-    ...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g),
+    ...browserHtml.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g),
   ].map(
     (m) => `'sha256-${createHash("sha256").update(m[1]).digest("base64")}'`,
   );
@@ -135,13 +142,28 @@ export function createApp(
     res.setHeader("Cache-Control", "no-store");
     next();
   });
+  app.use(
+    "/assets",
+    express.static(
+      fileURLToPath(new URL("../dist/browser/assets/", import.meta.url)),
+      {
+        index: false,
+        redirect: false,
+        setHeaders(res) {
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        },
+      },
+    ),
+  );
   app.use(cookieParser());
   const measurement = {
     pixelId: process.env.OPENAI_ADS_PIXEL_ID,
     apiKey: process.env.OPENAI_ADS_CONVERSION_KEY,
   };
-  const measurementEnabled = !config.local &&
-    config.origin === "https://dontdropit.app" && adMeasurementEnabled(measurement);
+  const measurementEnabled =
+    !config.local &&
+    config.origin === "https://dontdropit.app" &&
+    adMeasurementEnabled(measurement);
   addPublicPages(app, config.publicSite, measurementEnabled);
   app.get("/.well-known/openai-apps-challenge", (_req, res) => {
     if (!config.domainChallenge) {
@@ -192,17 +214,28 @@ export function createApp(
     }),
   );
   addExtensionRoutes(app, auth, library, config);
-  app.use(
-    "/api",
-    rateLimit({
-      store: new DatabaseRateLimitStore(db, "api"),
-      windowMs: 60000,
-      limit: 120,
-      standardHeaders: "draft-7",
-      legacyHeaders: false,
-      message: { error: "Too many requests. Please wait a minute." },
-    }),
-  );
+  const previews = rateLimit({
+    store: new DatabaseRateLimitStore(db, "preview"),
+    windowMs: 60000,
+    limit: 240,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many previews. Wait a minute before retrying." },
+  });
+  const general = rateLimit({
+    store: new DatabaseRateLimitStore(db, "api"),
+    windowMs: 60000,
+    limit: 120,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Please wait a minute." },
+  });
+  app.use("/api", (req, res, next) => {
+    const isPreview =
+      (req.method === "GET" || req.method === "HEAD") &&
+      /^\/sources\/[^/]+\/thumbnail\/?$/i.test(req.path);
+    return (isPreview ? previews : general)(req, res, next);
+  });
   app.use("/api", (req, res, next) => {
     if (
       !["GET", "HEAD"].includes(req.method) &&
@@ -271,6 +304,7 @@ export function createApp(
         link: z.boolean().default(false),
         plan: z.boolean().default(false),
         currentPassword: currentPasswordSchema.optional(),
+        drop: idSchema.optional(),
         authorize: z
           .string()
           .regex(/^[A-Za-z0-9_-]{20,100}$/)
@@ -298,7 +332,9 @@ export function createApp(
         ? "/?chatgpt=connected"
         : input.authorize
           ? `/?authorize=${input.authorize}`
-          : "/",
+          : input.drop
+            ? `/?drop=${input.drop}`
+            : "/",
     });
     res
       .cookie(chatgptCookie, browser, { ...cookieOptions, maxAge: 10 * 60000 })
@@ -353,10 +389,18 @@ export function createApp(
     const { requestId, code, password } = emailChallengeSchema
       .extend({ password: newPasswordSchema })
       .parse(req.body);
-    const result = await emailAuth.verify("signup", { requestId, code }, password);
+    const result = await emailAuth.verify(
+      "signup",
+      { requestId, code },
+      password,
+    );
     res.json(result);
     if (result.ok && measurementEnabled) {
-      void reportAdConversion(measurement, adMeasurementReference(req.headers.cookie, req.get("Sec-GPC")), "registration_completed");
+      void reportAdConversion(
+        measurement,
+        adMeasurementReference(req.headers.cookie, req.get("Sec-GPC")),
+        "registration_completed",
+      );
     }
   });
   app.post("/api/email/request-reset", loginLimiter, async (req, res) => {
@@ -641,87 +685,7 @@ export function createApp(
         );
     },
   );
-  app.get("/api/sources/:id/file", async (req, res) => {
-    const file = await library.file(
-      res.locals.owner,
-      idSchema.parse(req.params.id),
-    );
-    res
-      .attachment(file.filename)
-      .type(file.mime)
-      .set("Content-Security-Policy", "sandbox")
-      .send(file.bytes);
-  });
-  app.get("/api/sources/:id/image", async (req, res) => {
-    const image = await library.image(
-      res.locals.owner,
-      idSchema.parse(req.params.id),
-    );
-    res.type(image.mime).send(image.bytes);
-  });
-  app.get("/api/sources/:id/thumbnail", async (req, res) => {
-    const { size } = z
-      .object({ size: z.enum(["grid"]).optional() })
-      .strict()
-      .parse(req.query);
-    const image = await library.image(
-      res.locals.owner,
-      idSchema.parse(req.params.id),
-    );
-    res.type("image/webp").send(await thumbnail(image.bytes, size));
-  });
-  app.post("/api/search", async (req, res) => {
-    const input = searchSchema.parse(req.body);
-    const result = await library.search(res.locals.owner, input);
-    if (input.query?.trim() && result.items.some((item) => !item.trashedAt))
-      await onboarding.found(res.locals.owner);
-    res.json(result);
-  });
-  app.post("/api/draft", async (req, res) =>
-    res.json(await library.draft(res.locals.owner, req.body)),
-  );
-  app.post("/api/items", async (req, res) =>
-    res.status(201).json(await library.save(res.locals.owner, req.body)),
-  );
-  app.get("/api/items/:id", async (req, res) =>
-    res.json(
-      await library.get(res.locals.owner, idSchema.parse(req.params.id)),
-    ),
-  );
-  app.patch("/api/items/:id", async (req, res) => {
-    if (!req.body || typeof req.body !== "object" || "id" in req.body)
-      throw new AppError(400, "INVALID_REQUEST", "Invalid update.");
-    res.json(
-      await library.update(res.locals.owner, {
-        ...req.body,
-        id: idSchema.parse(req.params.id),
-      }),
-    );
-  });
-  app.delete("/api/items/:id", async (req, res) => {
-    const body = z
-      .object({ revision: z.number().int().positive() })
-      .strict()
-      .parse(req.body);
-    res.json(
-      await library.delete(res.locals.owner, {
-        ...body,
-        id: idSchema.parse(req.params.id),
-      }),
-    );
-  });
-  app.post("/api/items/:id/restore", async (req, res) => {
-    const body = z
-      .object({ revision: z.number().int().positive() })
-      .strict()
-      .parse(req.body);
-    res.json(
-      await library.restore(res.locals.owner, {
-        ...body,
-        id: idSchema.parse(req.params.id),
-      }),
-    );
-  });
+  addLibraryRoutes(app, library, onboarding);
   // Retain owner slots through both snapshot work and response completion.
   const activeExportOwners = new Set<string>();
   app.get(
@@ -849,12 +813,12 @@ export function createApp(
     },
   );
   app.all("/mcp", (_req, res) => res.status(405).set("Allow", "POST").end());
-  app.get("/", (_req, res) => res.type("html").send(html));
+  app.get("/", (_req, res) => res.type("html").send(browserHtml));
   // Web Share Target only prepares a draft. It cannot save, upload, invoke AI,
   // or change the account; those actions still require authenticated API calls.
   app.post(
     "/share",
-    express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 3 }),
+    express.urlencoded({ extended: false, limit: "512kb", parameterLimit: 3 }),
     (req, res) => {
       const capture = sharedCaptureSchema.parse(req.body);
       const encoded = JSON.stringify(capture).replace(
@@ -864,9 +828,10 @@ export function createApp(
       res
         .type("html")
         .send(
-          html.replace(
+          browserHtml.replace(
             '<div id="root"></div>',
-            `<template id="shared-drop">${encoded}</template><div id="root"></div>`,
+            () =>
+              `<template id="shared-drop">${encoded}</template><div id="root"></div>`,
           ),
         );
     },
@@ -934,7 +899,7 @@ export function createApp(
           .json({ error: error.message, code: error.code, ...error.details });
         return;
       }
-      if (error instanceof z.ZodError) {
+      if (error instanceof z.ZodError && _req.path !== "/share") {
         res.status(400).json({
           error: "Some fields are invalid. Check their format and length.",
           code: "VALIDATION",
@@ -942,6 +907,18 @@ export function createApp(
         return;
       }
       const status = (error as { status?: number })?.status;
+      if (
+        _req.path === "/share" &&
+        (status === 413 || error instanceof z.ZodError)
+      ) {
+        res
+          .status(status === 413 ? 413 : 400)
+          .type("text")
+          .send(
+            "Could not open this share. Try a shorter note (up to 50,000 characters) or an HTTP or HTTPS link (up to 2,048 encoded characters).",
+          );
+        return;
+      }
       if (status === 413) {
         res.status(413).json({ error: "The upload is too large." });
         return;

@@ -3,7 +3,7 @@ name: Checks
 on:
   pull_request:
   push:
-    branches: [main, codex/render-launch]
+    branches: [main, codex/render-launch, drop-it-improvements]
 
 permissions:
   contents: read
@@ -22,3 +22,69 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Exercise browser interactions on an isolated fixture
+        run: |
+          set -eu
+          node --import tsx tests/onboarding-preview.ts > "$RUNNER_TEMP/preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" || true' EXIT
+          curl --silent --show-error --fail --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:4331/verification -o /dev/null
+          google-chrome --headless --window-size=390,920 --disable-background-networking --user-data-dir="$RUNNER_TEMP/drop-it-browser" http://127.0.0.1:4331/verification >/dev/null 2>&1 &
+          chrome=$!
+          trap 'kill "$chrome" "$preview" || true' EXIT
+          for attempt in {1..60}; do
+            if grep -q 'PASS library journey' "$RUNNER_TEMP/preview.log"; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DROP_IT_PG_BIN: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install PostgreSQL 16 with pg_trgm and pgvector
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16 postgresql-client-16
+          if apt-cache show postgresql-16-pgvector >/dev/null 2>&1; then
+            sudo apt-get install -y postgresql-16-pgvector
+          else
+            sudo apt-get install -y postgresql-server-dev-16
+            git clone --depth 1 --branch v0.8.1 https://github.com/pgvector/pgvector.git "$RUNNER_TEMP/pgvector"
+            cd "$RUNNER_TEMP/pgvector"
+            test "$(git rev-parse HEAD)" = 778dacf20c07caf904557a88705142631818d8cb
+            make PG_CONFIG="$DROP_IT_PG_BIN/pg_config"
+            sudo make PG_CONFIG="$DROP_IT_PG_BIN/pg_config" install
+          fi
+      - run: npm ci && npm run build
+      - run: npm run test:postgres-auth
+      - run: node --import tsx tests/postgres-portability.ts
+      - run: node --import tsx tests/postgres-scale.ts
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --no-cache -t drop-it-check .
+      - name: Verify packaged website, standalone widget and extension archive
+        run: |
+          set -eu
+          container=$(docker create drop-it-check)
+          trap 'docker rm "$container"' EXIT
+          docker cp "$container:/app/dist" "$RUNNER_TEMP/drop-it-dist"
+          cd "$RUNNER_TEMP/drop-it-dist"
+          test -s browser/index.html && test -s web/index.html
+          grep -q '/assets/' browser/index.html
+          unzip -t drop-it-chrome.zip
+          unzip -Z1 drop-it-chrome.zip | grep -Fx manifest.json

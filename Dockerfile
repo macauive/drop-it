@@ -1,9 +1,10 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --include=dev
+RUN apt-get update && apt-get install -y --no-install-recommends zip && npm ci --include=dev
 COPY tsconfig.json vite.config.ts ./
-COPY scripts/inline-widget.ts ./scripts/inline-widget.ts
+COPY scripts/inline-widget.ts scripts/build-extension.mjs ./scripts/
+COPY extension ./extension
 COPY server ./server
 COPY shared ./shared
 COPY web ./web

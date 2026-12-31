@@ -1,3 +1,4 @@
+import { reportOperations } from "./operations.js";
 import "node:process";
 import { readFile } from "node:fs/promises";
 import { loadConfig } from "./config.js";
@@ -17,11 +18,31 @@ const maintenance = setInterval(() => {
   );
 }, 3600000);
 maintenance.unref();
+const operations = config.production
+  ? setInterval(() => {
+      void reportOperations(db).catch(() =>
+        console.error("Unable to collect aggregate operations counts"),
+      );
+    }, 300000)
+  : undefined;
+operations?.unref();
 const html = await readFile(
   new URL("../dist/web/index.html", import.meta.url),
   "utf8",
 );
-const { app, close, emailAuth, library } = createApp(db, config, html);
+const { app, close, emailAuth, library } = createApp(
+  db,
+  config,
+  html,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  await readFile(
+    new URL("../dist/browser/index.html", import.meta.url),
+    "utf8",
+  ),
+);
 emailAuth.delivery?.start();
 library.searchIndexer.start();
 const closeResources = async () => {
@@ -46,6 +67,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(maintenance);
+    clearInterval(operations);
     // Never keep a draining deployment alive indefinitely on a stalled socket
     // or database. In-flight transactions are rolled back on disconnection.
     const deadline = setTimeout(() => process.exit(1), 20000);

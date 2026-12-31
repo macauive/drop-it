@@ -49,7 +49,15 @@ for (const file of files) {
   const source = join(root, "extension", file);
   if (!(await lstat(source)).isFile())
     throw new Error("Extension inputs must be regular files.");
-  await copyFile(source, join(output, file));
+  if (file === "popup.css") {
+    const tokens = await readFile(join(root, "shared/brand.css"), "utf8");
+    await writeFile(
+      join(output, file),
+      tokens + (await readFile(source, "utf8")),
+    );
+  } else {
+    await copyFile(source, join(output, file));
+  }
 }
 const key = (
   await readFile(join(root, "extension/public-key.txt"), "utf8")

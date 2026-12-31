@@ -2,8 +2,14 @@ const paletteSize = 8;
 const normalize = (name: string) => name.trim().toLowerCase();
 
 export function poolTone(category: string, categories: readonly string[]) {
-  const target = normalize(category);
-  const names = [...new Set([...categories.map(normalize), target])].sort();
+  return (
+    poolTones([...categories, category]).get(normalize(category)) ??
+    "category-tone-0"
+  );
+}
+export function poolTones(categories: readonly string[]) {
+  const tones = new Map<string, string>();
+  const names = [...new Set(categories.map(normalize))].sort();
   const uses = Array<number>(paletteSize).fill(0);
   for (const name of names) {
     let hash = 0;
@@ -13,7 +19,7 @@ export function poolTone(category: string, categories: readonly string[]) {
     let tone = preferred;
     while (uses[tone] !== leastUsed) tone = (tone + 1) % paletteSize;
     uses[tone]++;
-    if (name === target) return `category-tone-${tone}`;
+    tones.set(name, `category-tone-${tone}`);
   }
-  return "category-tone-0";
+  return tones;
 }

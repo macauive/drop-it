@@ -74,8 +74,8 @@ test("10,000-drop cold index resumes in bounded background batches; warm searche
     const warm = await library.search(owner, { query: "herbs", limit: 100 });
     assert.equal(
       providerTexts,
-      before + 1,
-      "a warm query embeds only the query",
+      before,
+      "a warm search reuses its authorized query vector",
     );
     assert.equal(warm.total, 1001);
     assert.equal(warm.mode, "hybrid");
@@ -86,7 +86,7 @@ test("10,000-drop cold index resumes in bounded background batches; warm searche
     for (let offset = 100; offset <= 1000; offset += 100) {
       const page = await library.search(owner, {
         query: "herbs",
-        offset,
+        offset,ranking:warm.ranking,
         limit: 100,
       });
       assert.equal(page.total, 1001);
@@ -98,7 +98,7 @@ test("10,000-drop cold index resumes in bounded background batches; warm searche
     assert.equal(seen.size, 1001);
     const beyond = await library.search(owner, {
       query: "herbs",
-      offset: 1200,
+      offset: 1200,ranking:warm.ranking,
     });
     assert.equal(beyond.total, 1001);
     assert.equal(beyond.items.length, 0);
@@ -481,7 +481,7 @@ test("an existing search refreshes indexed matches while background embedding is
   const provider = {
     ...searchProvider(),
     async embed(texts: string[]) {
-      if (hold) {
+      if (hold && texts.length>1) {
         entered();
         await gate;
       }
@@ -501,6 +501,9 @@ test("an existing search refreshes indexed matches while background embedding is
     assert.equal(refresh.total, first.total);
     assert.equal(refresh.searchIndex?.pending, 8);
     assert.match(refresh.searchNotice ?? "", /background/);
+    const other=await library.search(owner,{query:"something else"});
+    assert.equal(other.mode,"hybrid");
+    assert.equal(other.searchIndex?.pending,8);
     await library.setPreferences(owner, { aiSearchEnabled: false });
     assert.equal(
       (await library.search(owner, { query: "herbs" })).mode,
@@ -511,4 +514,19 @@ test("an existing search refreshes indexed matches while background embedding is
     await indexing;
     await library.searchIndexer.close();
   }
+});
+
+test("a changing hybrid ranking refuses continuation and a fresh ranking pages without repeats", async()=>{
+ const {owner}=await seedSearchLibrary(db,40);
+ const library=new Library(db,{...searchProvider(),embed:async texts=>searchProvider().embed(texts.map(()=>"herbs"))});
+ await library.setPreferences(owner,{aiSearchEnabled:true});
+ const query={query:"herbs",limit:30};
+ const first=await library.search(owner,query);
+ await library.searchIndexer.tick();
+ await assert.rejects(library.search(owner,{...query,offset:30,ranking:first.ranking}),{code:"RESULTS_CHANGED"});
+ const fresh=await library.search(owner,query);
+ const next=await library.search(owner,{...query,offset:30,ranking:fresh.ranking});
+ assert.equal(fresh.total,40);assert.equal(next.items.length,10);
+ assert.ok(next.items.every(i=>!fresh.items.some(j=>j.id===i.id)));
+ await library.searchIndexer.close();
 });

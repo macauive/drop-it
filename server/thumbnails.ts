@@ -1,9 +1,12 @@
 import sharp from "sharp";
 import { imageDecodeOptions, withImageDecode } from "./image-decode.js";
 
-export async function thumbnail(bytes: Buffer, size: "list" | "grid" = "list") {
+export async function thumbnail(
+  load: Buffer | (() => Promise<Buffer>),
+  size: "list" | "grid" = "list",
+) {
   return withImageDecode(async () => {
-    return await sharp(bytes, {
+    return await sharp(typeof load === "function" ? await load() : load, {
       ...imageDecodeOptions,
     })
       .rotate()

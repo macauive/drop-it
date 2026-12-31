@@ -10,6 +10,7 @@ export interface Queryable {
 }
 export interface Database extends Queryable {
   transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T>;
+  nativePostgres?: boolean;
   close(): Promise<void>;
 }
 export async function openDatabase(
@@ -33,6 +34,7 @@ export async function openDatabase(
       }),
     );
     return {
+      nativePostgres: true,
       query: async <T>(sql: string, params?: unknown[]) => ({
         rows: (await pool.query(sql, params)).rows as T[],
       }),
@@ -95,7 +97,15 @@ export async function openDatabase(
 }
 
 export async function migrate(db: Database) {
-  await db.transaction(async (tx) => {
+  // Check the version under the same transaction lock as its DDL. No session
+  // lock can escape back into the pool on a failed migration.
+  const step = (run: (tx: Queryable) => Promise<void>) =>
+    db.transaction(async (tx) => {
+      if (db.nativePostgres)
+        await tx.query("SELECT pg_advisory_xact_lock(731224,1)");
+      await run(tx);
+    });
+  await step(async (tx) => {
     await tx.query(
       `CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY)`,
     );
@@ -151,7 +161,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(1)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     const { rows } = await tx.query(
       "SELECT version FROM schema_migrations WHERE version=2",
     );
@@ -162,7 +172,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(2)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=3"))
         .rows.length
@@ -178,7 +188,7 @@ export async function migrate(db: Database) {
     )`);
     await tx.query("INSERT INTO schema_migrations(version) VALUES(3)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=4"))
         .rows.length
@@ -192,7 +202,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(4)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=5"))
         .rows.length
@@ -207,7 +217,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(5)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=6"))
         .rows.length
@@ -225,7 +235,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(6)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=7"))
         .rows.length
@@ -256,7 +266,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(7)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=8"))
         .rows.length
@@ -272,7 +282,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(8)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=9"))
         .rows.length
@@ -307,7 +317,7 @@ export async function migrate(db: Database) {
       created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(owner,request_id))`);
     await tx.query("INSERT INTO schema_migrations(version) VALUES(9)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=10"))
         .rows.length
@@ -329,7 +339,7 @@ export async function migrate(db: Database) {
     )`);
     await tx.query("INSERT INTO schema_migrations(version) VALUES(10)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=11"))
         .rows.length
@@ -359,7 +369,7 @@ export async function migrate(db: Database) {
     )`);
     await tx.query("INSERT INTO schema_migrations(version) VALUES(11)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=12"))
         .rows.length
@@ -385,7 +395,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(12)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=13"))
         .rows.length
@@ -402,7 +412,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(13)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=14"))
         .rows.length
@@ -420,7 +430,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(14)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=15"))
         .rows.length
@@ -498,7 +508,7 @@ export async function migrate(db: Database) {
     );
     await tx.query("INSERT INTO schema_migrations(version) VALUES(15)");
   });
-  await db.transaction(async (tx) => {
+  await step(async (tx) => {
     if (
       (await tx.query("SELECT version FROM schema_migrations WHERE version=16"))
         .rows.length

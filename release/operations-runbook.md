@@ -15,11 +15,19 @@ The intended deployment remains one process / one service instance. The configur
 | `MAX_AI_CONCURRENT`            |                   4 | Concurrent AI operations across owners in the running Library instance                                |
 | `MAX_AI_STARTS_PER_MINUTE`     |                 120 | AI operation starts per minute across owners in that instance                                         |
 
-Per-owner AI limits remain one active operation and 20 starts per minute. AI search is off by default and requires an explicit account choice. A keyword-only request never starts AI. Drafting remains a separately requested operation using the existing server provider configuration.
+An owner may have one interactive request alongside one background batch. Background starts yield to interactive work, leave one service slot available at the default concurrency and stop at 16 combined owner starts per minute. The shared owner ceiling is 20. AI search is off by default and requires an explicit account choice. A keyword-only request never starts AI. Drafting remains a separately requested operation using the existing server provider configuration.
 
-The attachment aggregate check takes a shared database lock before the owner lock. Import uses the same order. AI limits are process-local, reset on restart, and count operations rather than tokens or money; they are not a spending cap. Keep one instance until shared AI enforcement is implemented. Capacity defaults do not guarantee the remaining database headroom: indexes, WAL, text, credentials, temporary work, and database overhead consume disk too.
+The attachment aggregate check takes a shared database lock before the owner lock. Imports with files use the same order. Text-only imports skip the file-capacity lock. Staged preview state belongs to one process. After a restart, upload an unfinished preview again. Check durable receipts for an uncertain apply before starting a new import. AI limits are process-local, reset on restart, and count operations rather than tokens or money; they are not a spending cap. Keep one instance until shared AI enforcement is implemented. Capacity defaults do not guarantee the remaining database headroom: indexes, WAL, text, credentials, temporary work, and database overhead consume disk too.
 
 Before enabling public signup, choose an admitted-account ceiling and verify representative mixed saves, 10 MiB originals, searches/indexing, preview/import, exports, and deletion while staying below planned concurrency. Record peak memory, disk/WAL growth, database wait time, error rate, and p95 latency using synthetic content. Start with low concurrency and stop on growing queues or low disk space. Do not run stress tests against production. Raising limits requires fresh evidence and deliberate configuration, not simply changing a UI label.
+
+## Production observations
+
+Every five minutes the production process reports counts by fixed route, method group, status and search mode, total elapsed milliseconds, requests over one second, index batch timings, backlog age, database and attachment bytes, and overdue cleanup. Inspect fallback and 429 counts by operation. Separate missing asset requests from unmatched routes. Counters reset on report or process restart. They cannot establish p95 latency or disk headroom. Use provider metrics and an isolated load test for those decisions.
+
+Thumbnail requests use a separate 240-per-minute client budget. The general API limit stays at 120. Queue admission precedes reading an original. If peak memory or latency still warrants storing variants, budget the bytes and test last-reference deletion, authorization and expiry first.
+
+PostgreSQL takes a transaction advisory lock while checking and applying migrations. For future large changes, ship compatible tables or columns first. Backfill using persisted progress and bounded commits, verify counts after restart and test the previous application before dropping obsolete fields. The existing migration history stays intact. Startup and hourly cleanup process at most 20 owners with 250 expired items each per pass. Monitor overdue work before increasing batch sizes.
 
 ## Alerts and response
 
@@ -41,15 +49,17 @@ The PostgreSQL adapter catches both idle pool errors and checked-out transaction
 
 In a disposable database drill, establish an idle pooled connection, stop the database, verify the app process survives and database work fails within its budget, restart the same database, and verify a new query plus an authenticated synthetic read. Also verify lock contention rolls back cleanly and releases capacity. Do not assume a green startup health check covers this failure mode.
 
-Retained opt-in checks use only a newly initialized local PostgreSQL 16 cluster, a private Unix socket, synthetic owners/files and private temporary staging. They never load application environment files. On this machine they require the Homebrew PostgreSQL binaries at `/opt/homebrew/bin` and permission for local sockets/shared memory:
+Retained opt-in checks use only a newly initialized local PostgreSQL 16 cluster, a private Unix socket, synthetic owners/files and private temporary staging. They never load application environment files. Use a PostgreSQL 16 installation with pg_trgm, pgvector and permission for local sockets and shared memory. The portability, auth and scale checks accept `DROP_IT_PG_BIN` pointing to the binary directory. Some earlier standalone checks assume Homebrew paths.
 
 ```sh
 node --import tsx tests/postgres-security.ts
 node --import tsx tests/postgres-reliability.ts
 node --import tsx tests/postgres-portability.ts
+npm run test:postgres-auth
+node --import tsx tests/postgres-scale.ts
 ```
 
-The portability check includes a real 17-second export stall in a separate Node process; service capacity contention between import and upload; and `SIGKILL` immediately before commit and after commit before the apply response. Independent restarted processes verify atomic rollback or durable receipt replay with no duplicate rows. The test checks staging directory/file permissions and cleanup after advancing only the abandoned synthetic directory's modification time beyond the 20-minute crash cleanup threshold. This verifies restart cleanup logic without claiming a 20-minute wall-clock observation. The helper `tests/postgres-portability-worker.ts` must accompany the harness. All three harnesses stop and remove their own temporary clusters.
+The portability check includes a real 17-second export stall in a separate Node process; service capacity contention between import and upload; and `SIGKILL` immediately before commit and after commit before the apply response. Independent restarted processes verify atomic rollback or durable receipt replay with no duplicate rows. The test checks staging directory/file permissions and cleanup after advancing only the abandoned synthetic directory's modification time beyond the 20-minute crash cleanup threshold. This verifies restart cleanup logic without claiming a 20-minute wall-clock observation. The helper `tests/postgres-portability-worker.ts` must accompany the harness. The harnesses stop and remove their own temporary clusters.
 
 ## Backup and recovery
 
@@ -69,6 +79,14 @@ A recovery drill or incident follows this order:
 6. Reapply verified account/content deletions and handle credentials changed after the recovery point. Bulk token revocation alone does **not** fix a rolled-back password hash. If the affected accounts cannot be identified and safely reconciled, keep the recovered service closed and establish an authorized recovery process; do not silently reactivate historical access. There is currently no automatic post-backup deletion journal or password-reset delivery channel.
 7. Confirm provider/network/access settings and canonical origin, then authorize the connection-string cutover. Test readiness, sign-in using disposable credentials, save/read/edit/Trash/restore, original hashes, and OAuth reconnect. Recheck isolation with a second synthetic owner. Keep the original database until reconciliation succeeds.
 8. Record observed recovery duration, recovery point/data-loss interval, reconciliation totals, alerts received, and remaining limits. Update public retention wording if the actual configuration changed. Remove isolated drill resources only after confirming their identity and retaining non-sensitive evidence.
+
+## Timed managed drill
+
+Use an approved, isolated managed source and separate restore destination with synthetic owners only. Keep public ingress, mail, AI and external OAuth callbacks disabled. Record UTC times for the recovery point, restore request, database ready, application ready and final reconciliation. Record durations separately from the age of the recovery point.
+
+Before the snapshot, seed two owners, a shared original within one account, an active bookmark, a live Trash entry and one past expiry. Keep expected counts, revisions, source relationships and checksums in the fixture. Add a marker after the recovery point. Verify its absence on restore, compare each owner independently before and after bounded cleanup and confirm the expired entry cannot be opened or downloaded. Check the second owner cannot read the first owner's IDs. Exercise restore and export for the live Trash fixture, plus login and a write on the restored app.
+
+Any mismatch stops the drill. Keep traffic on the original, isolate the target, record the failed check without private payloads and retry from a known recovery point. For an actual cutover follow the reconciliation and credential steps above. If writes reached the new instance, pause writes and reconcile the delta before switching back. Record the tested revision, provider job result and live revision separately.
 
 ## Release evidence still requiring human/provider access
 

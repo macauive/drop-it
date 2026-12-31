@@ -233,7 +233,11 @@ export async function semanticPage(
   // Exact scoring intentionally avoids a global ANN index: tenant and view
   // filters apply before scoring, with no approximate-recall loss at 10k items.
   // Only page-sized IDs leave PostgreSQL; documents/vectors stay in the DB.
-  const { rows } = await db.query<{ total: number; matches: Match[] }>(
+  const { rows } = await db.query<{
+    total: number;
+    ordering: string;
+    matches: Match[];
+  }>(
     `WITH keywords AS MATERIALIZED (
       SELECT i.id FROM items i WHERE ${filtered} AND ${keywordFilter}
     ), scored AS MATERIALIZED (
@@ -251,6 +255,7 @@ export async function semanticPage(
       SELECT id,revision,keyword,semantic FROM matched
       ORDER BY ${hybrid ? "keyword DESC," : ""}score DESC,id LIMIT $${params.length + 4} OFFSET $${params.length + 5}
     ) SELECT (SELECT count(*)::integer FROM matched) AS total,
+      (SELECT coalesce(hashtextextended(string_agg(id::text,',' ORDER BY ${hybrid ? "keyword DESC," : ""}score DESC,id),0)::text,'') FROM matched) AS ordering,
       COALESCE((SELECT jsonb_agg(page) FROM page),'[]'::jsonb) AS matches`,
     [
       ...params,

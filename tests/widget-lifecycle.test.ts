@@ -1,3 +1,4 @@
+import { searchResultSchema } from "../shared/mcp-results.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -139,6 +140,8 @@ test("draft hydration preserves unsaved source and proposed fields without savin
     url: "",
     attachmentId: randomUUID(),
   };
+  const warning=presentationFromResponse({structuredContent:{draft,retrievalNotice:"Page unavailable.",draftNotice:"Try again."},_meta:{dropIt:{tool:"draft_drop",input:{source:supplied}}}});
+  assert.equal(warning?.kind==="draft"&&warning.notice,"Try again. Page unavailable.");
   assert.deepEqual(
     presentationFromResponse({
       structuredContent: { draft },
@@ -356,4 +359,17 @@ test("optional widget state persists only the non-sensitive library view", () =>
     if (previous) Object.defineProperty(globalThis, "window", previous);
     else Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("old search responses still open, while new tools require bounded previews", () => {
+  const oldPage = {
+    ...empty,
+    items: [{ ...item, reviewedTranscription: "a".repeat(50000) }],
+    total: 1,
+  };
+  assert.equal(searchResultSchema.safeParse(oldPage).success, false);
+  assert.equal(
+    presentationFromResponse({ ...searchResult, structuredContent: oldPage })?.kind,
+    "search",
+  );
 });

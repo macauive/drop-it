@@ -1,3 +1,11 @@
+import {
+  selection,
+  exportSelection,
+  browseSelection,
+  searchSelection,
+  withEvidence,
+  type SearchItem,
+} from "./item-views.js";
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { imageDecodeOptions, withImageDecode } from "./image-decode.js";
@@ -23,6 +31,7 @@ import { publicPageUrl, type PageExtractor } from "./page-extraction.js";
 import { AppError } from "./errors.js";
 import type { AIProvider } from "./ai.js";
 import {
+  embeddingVersion,
   indexSearchBatch,
   normalizedVector,
   requireSearchPermission,
@@ -68,14 +77,6 @@ const eligibleAttachment = `(
   OR (a.created_at > clock_timestamp()-interval '24 hours'
     AND NOT EXISTS(SELECT 1 FROM sources s WHERE s.owner=a.owner AND s.attachment_id=a.id))
 )`;
-const selection = `SELECT i.id, i.source_id AS "sourceId", i.title, i.summary, i.category,
-  i.is_saved AS "isSaved", i.trashed_at AS "trashedAt", i.trashed_at + interval '7 days' AS "deleteAfter",
-  i.tags, i.notes, i.revision, i.created_at AS "createdAt", i.updated_at AS "updatedAt",
-  i.reviewed_transcription AS "reviewedTranscription", i.transcription_updated_at AS "transcriptionUpdatedAt",
-  CASE WHEN i.reviewed_transcription IS NULL THEN 'original' ELSE 'reviewed' END AS "transcriptionProvenance",
-  s.url AS "sourceUrl", EXISTS(SELECT 1 FROM attachments a WHERE a.id=s.attachment_id AND a.owner=s.owner AND a.mime IN ('image/png','image/jpeg','image/webp')) AS "hasImage"
-  FROM items i JOIN sources s ON s.id=i.source_id AND s.owner=i.owner`;
-type SearchItem = Item & { matchText?: string };
 type ExportSourceRow = Pick<
   Source,
   "id" | "originalText" | "url" | "createdAt" | "filename" | "mime"
@@ -84,34 +85,6 @@ type ExportSourceRow = Pick<
   fileBytes: number | null;
   sha256: string | null;
 };
-const searchSelection = selection.replace(
-  "  FROM items",
-  `, concat_ws(' ',COALESCE(i.reviewed_transcription,s.original_text),s.page_snapshot->>'text') AS "matchText" FROM items`,
-);
-function withEvidence(item: SearchItem, query: string): Item {
-  const { matchText, ...result } = item;
-  if (!query || result.matchType === "semantic") return result;
-  const terms = query.toLowerCase().split(/\s+/).slice(0, 12);
-  for (const value of [
-    matchText,
-    item.notes,
-    item.summary,
-    item.title,
-    item.sourceUrl,
-    item.tags.join(" "),
-  ]) {
-    if (!value) continue;
-    const positions = terms
-      .map((term) => value.toLowerCase().indexOf(term))
-      .filter((index) => index >= 0);
-    if (!positions.length) continue;
-    const start = Math.max(0, Math.min(...positions) - 40);
-    const end = Math.min(value.length, start + 180);
-    result.matchSnippet = `${start ? "…" : ""}${value.slice(start, end)}${end < value.length ? "…" : ""}`;
-    break;
-  }
-  return result;
-}
 export class Library {
   readonly limits: LibraryLimits;
   readonly searchIndexer: SearchIndexer;
@@ -126,7 +99,7 @@ export class Library {
   ) {
     this.limits = { ...defaultLibraryLimits, ...limits };
     this.searchIndexer = new SearchIndexer(db, (owner, run) =>
-      this.withAI(owner, run),
+      this.withAI(owner, run, true),
     );
     for (const value of Object.values(this.limits))
       if (!Number.isSafeInteger(value) || value < 1)
@@ -285,7 +258,11 @@ export class Library {
       return { discarded: rows.length > 0 };
     });
   }
-  private async withAI<T>(owner: string, run: (ai: AIProvider) => Promise<T>) {
+  private async withAI<T>(
+    owner: string,
+    run: (ai: AIProvider) => Promise<T>,
+    background = false,
+  ) {
     const provider = await this.aiForOwner(owner);
     if (!provider)
       throw new AppError(
@@ -293,13 +270,16 @@ export class Library {
         "AI_UNAVAILABLE",
         "AI is not configured. Manual entry and keyword search are still available.",
       );
+    const key = background ? `index:${owner}` : owner;
     const now = Date.now();
     if (now - this.serviceAI.start >= 60000) {
       this.serviceAI.start = now;
       this.serviceAI.count = 0;
     }
     if (
-      this.serviceAI.busy >= this.limits.aiConcurrent ||
+      this.serviceAI.busy >=
+        Math.max(1, this.limits.aiConcurrent - Number(background)) ||
+      (background && this.aiUsage.get(owner)?.busy) ||
       this.serviceAI.count >= this.limits.aiStartsPerMinute
     )
       throw new AppError(
@@ -309,12 +289,16 @@ export class Library {
       );
     for (const [id, usage] of this.aiUsage)
       if (!usage.busy && now - usage.start >= 60000) this.aiUsage.delete(id);
-    const usage = this.aiUsage.get(owner) ?? {
+    const usage = this.aiUsage.get(key) ?? {
       start: now,
       count: 0,
       busy: false,
     };
-    if (usage.busy || usage.count >= 20)
+    const other = this.aiUsage.get(background ? owner : `index:${owner}`);
+    if (
+      usage.busy ||
+      usage.count + (other?.count ?? 0) >= (background ? 16 : 20)
+    )
       throw new AppError(
         429,
         "AI_BUSY",
@@ -322,7 +306,7 @@ export class Library {
       );
     usage.count++;
     usage.busy = true;
-    this.aiUsage.set(owner, usage);
+    this.aiUsage.set(key, usage);
     this.serviceAI.busy++;
     this.serviceAI.count++;
     try {
@@ -332,7 +316,12 @@ export class Library {
       this.serviceAI.busy--;
     }
   }
-  async draft(owner: string, input: unknown): Promise<CaptureDraftResult> {
+  async draft(
+    owner: string,
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<CaptureDraftResult> {
+    signal?.throwIfAborted();
     const { source, fetchPage } = draftSchema.parse(input);
     let retrieval: CaptureDraftResult["retrieval"];
     let retrievalNotice: string | undefined;
@@ -344,7 +333,7 @@ export class Library {
           "Retrieve a public link without a file attached.",
         );
       try {
-        retrieval = await this.retrievePage(owner, source.url);
+        retrieval = await this.retrievePage(owner, source.url, signal);
       } catch (error) {
         if (!(error instanceof AppError)) throw error;
         retrievalNotice = error.message;
@@ -414,15 +403,19 @@ export class Library {
           [owner],
         );
         const url = source.url ? new URL(source.url) : null;
+        signal?.throwIfAborted();
         const draft = draftResultSchema.parse(
-          await ai.draft({
-            text: (source.originalText || fileText).slice(0, 16000),
-            url: url ? `${url.origin}${url.pathname}` : "",
-            categories: rows.map((row) => categorySchema.parse(row.category)),
-            image,
-            pdf,
-            page: retrieval?.snapshot,
-          }),
+          await ai.draft(
+            {
+              text: (source.originalText || fileText).slice(0, 16000),
+              url: url ? `${url.origin}${url.pathname}` : "",
+              categories: rows.map((row) => categorySchema.parse(row.category)),
+              image,
+              pdf,
+              page: retrieval?.snapshot,
+            },
+            signal,
+          ),
         );
         draft.category = await this.canonicalCategory(
           owner,
@@ -454,7 +447,7 @@ export class Library {
     }
   }
   private pageBusy = new Set<string>();
-  private async retrievePage(owner: string, url: string) {
+  private async retrievePage(owner: string, url: string, signal?: AbortSignal) {
     publicPageUrl(url);
     if (!this.pageExtractor)
       throw new AppError(
@@ -505,7 +498,7 @@ export class Library {
         );
       });
       const snapshot = pageSnapshotSchema.parse(
-        await this.pageExtractor.extract(url),
+        await this.pageExtractor.extract(url, signal),
       );
       if (snapshot.requestedUrl !== url)
         throw new AppError(
@@ -565,8 +558,8 @@ export class Library {
     await this.db.transaction(async (tx) => {
       // A shared row serializes aggregate quota checks across owners/processes.
       // Always acquire it before the owner lock (also used by import).
-      await tx.query("SELECT id FROM capacity_lock WHERE id=1 FOR UPDATE");
       await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [owner]);
+      await tx.query("SELECT id FROM capacity_lock WHERE id=1 FOR UPDATE");
       const { rows } = await tx.query<{ size: string }>(
         "SELECT COALESCE(sum(octet_length(bytes)),0) AS size FROM attachments",
       );
@@ -627,10 +620,27 @@ export class Library {
   async search(owner: string, input: unknown): Promise<SearchResult> {
     const q = searchSchema.parse(input);
     const { aiSearchEnabled } = await this.preferences(owner);
-    const keywordFallback = async (searchNotice: string) => ({
-      ...(await this.search(owner, { ...q, mode: "keyword" })),
-      searchNotice,
-    });
+    const changed = () =>
+      new AppError(
+        409,
+        "RESULTS_CHANGED",
+        "Search results changed. Restart from the first page.",
+      );
+    if (
+      q.offset &&
+      q.query &&
+      q.mode !== "keyword" &&
+      !q.ranking &&
+      aiSearchEnabled
+    )
+      throw changed();
+    const keywordFallback = async (searchNotice: string) => {
+      if (q.offset && q.ranking) throw changed();
+      return {
+        ...(await this.search(owner, { ...q, mode: "keyword" })),
+        searchNotice,
+      };
+    };
     if (q.mode !== "keyword" && q.query && !aiSearchEnabled)
       return keywordFallback(
         "Showing keyword matches. AI search is turned off in Settings.",
@@ -685,15 +695,16 @@ export class Library {
     let items: SearchItem[] = [];
     if (!semantic)
       ({ rows: items } = await this.db.query<SearchItem>(
-        `${q.query ? searchSelection : selection} WHERE ${filtered} ORDER BY ${order} LIMIT $${resultParams.length + 1} OFFSET $${resultParams.length + 2}`,
+        `${q.query ? searchSelection : browseSelection} WHERE ${filtered} ORDER BY ${order} LIMIT $${resultParams.length + 1} OFFSET $${resultParams.length + 2}`,
         [...resultParams, q.limit, q.offset],
       ));
     let resultTotal = Number(total.rows[0].count);
+    let ranking: string | undefined;
     let searchIndex: SearchResult["searchIndex"];
     let searchNotice: string | undefined;
     if (semantic) {
       try {
-        const cacheKey = `${owner}:${digest(q.query)}`;
+        const cacheKey = `${owner}:${embeddingVersion}:${digest(q.query)}`;
         const runSearch = () =>
           this.withAI(owner, async (ai) => {
             const { rows } = await this.db.query<{ epoch: number }>(
@@ -709,7 +720,8 @@ export class Library {
             const epoch = rows[0].epoch;
             // At most one 32-document batch is prepared on the request path.
             // Large/cold libraries continue in the resumable background worker.
-            await indexSearchBatch(this.db, ai, owner, scope, epoch);
+            if (!this.aiUsage.get(`index:${owner}`)?.busy)
+              await indexSearchBatch(this.db, ai, owner, scope, epoch);
             const status = await searchIndexStatus(this.db, owner, scope);
             if (status.pending)
               await this.searchIndexer.enqueue(owner, scope, epoch);
@@ -740,19 +752,28 @@ export class Library {
             return { page, status, epoch };
           });
         let result: Awaited<ReturnType<typeof runSearch>>;
-        try {
-          result = await runSearch();
-        } catch (error) {
-          const cached = this.searchQueries.get(cacheKey);
-          if (!(
-            error instanceof AppError &&
-            error.code === "AI_BUSY" &&
-            cached &&
-            cached.expires > Date.now()
-          ))
-            throw error;
+        const cached = this.searchQueries.get(cacheKey);
+        if (!cached || cached.expires <= Date.now()) result = await runSearch();
+        else {
           await requireSearchPermission(this.db, owner, cached.epoch);
-          const status = await searchIndexStatus(this.db, owner, scope);
+          let status = await searchIndexStatus(this.db, owner, scope);
+          // Reuse the query vector, but give edits and newly selected pools the
+          // same one-batch budget as a cold query. Never duplicate a running job.
+          if (
+            !q.offset &&
+            status.pending &&
+            !this.aiUsage.get(`index:${owner}`)?.busy
+          ) {
+            try {
+              await this.withAI(owner, (ai) =>
+                indexSearchBatch(this.db, ai, owner, scope, cached.epoch),
+              );
+              status = await searchIndexStatus(this.db, owner, scope);
+            } catch (error) {
+              if (!(error instanceof AppError && error.code === "AI_BUSY"))
+                throw error;
+            }
+          }
           if (status.pending)
             await this.searchIndexer.enqueue(owner, scope, cached.epoch);
           const page = await semanticPage(
@@ -768,6 +789,17 @@ export class Library {
           );
           result = { page, status, epoch: cached.epoch };
         }
+        ranking = digest(
+          JSON.stringify([
+            owner,
+            q.query,
+            q.mode,
+            scope,
+            result.epoch,
+            result.page.ordering,
+          ]),
+        );
+        if (q.offset && q.ranking !== ranking) throw changed();
         searchIndex = result.status;
         if (searchIndex.pending)
           searchNotice = `AI search has indexed ${searchIndex.indexed.toLocaleString("en-US")} of ${searchIndex.total.toLocaleString("en-US")} drops in this view. Indexing continues in the background; search again for updated matches.`;
@@ -818,7 +850,7 @@ export class Library {
       [owner],
     );
     const categoryRows = await this.db.query<{ category: string }>(
-      "SELECT DISTINCT category FROM items WHERE owner=$1 AND (trashed_at IS NULL OR trashed_at > clock_timestamp()-interval '7 days') ORDER BY category",
+      "SELECT category FROM items WHERE owner=$1 AND (trashed_at IS NULL OR trashed_at > clock_timestamp()-interval '7 days') GROUP BY category ORDER BY count(*) DESC,category LIMIT 100",
       [owner],
     );
     return {
@@ -829,6 +861,8 @@ export class Library {
         ),
       ),
       aiAvailable: Boolean(await this.aiForOwner(owner)),
+      pageAvailable: Boolean(this.pageExtractor),
+      ...(ranking ? { ranking } : {}),
       aiSearchEnabled,
       mode: semantic ? q.mode : ("keyword" as const),
       categories: categoryRows.rows.map((row) =>
@@ -981,6 +1015,31 @@ export class Library {
     const data = updateSchema.parse(input);
     return this.db.transaction(async (tx) => {
       await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [owner]);
+      if (typeof data.isSaved === "boolean" && Object.keys(data).length === 3) {
+        const changed = await tx.query(
+          "UPDATE items SET is_saved=$4,revision=revision+1,updated_at=now() WHERE owner=$1 AND id=$2 AND revision=$3 AND trashed_at IS NULL RETURNING id",
+          [owner, data.id, data.revision, data.isSaved],
+        );
+        if (!changed.rows.length) {
+          const { item } = await this.get(owner, data.id, tx);
+          if (item.trashedAt)
+            throw new AppError(
+              409,
+              "IN_TRASH",
+              "Restore this drop before editing it.",
+            );
+          throw new AppError(
+            409,
+            "CONFLICT",
+            "This item changed elsewhere. Reopen it before editing.",
+          );
+        }
+        await tx.query(
+          "UPDATE item_embeddings SET indexed_revision=indexed_revision+1 WHERE owner=$1 AND item_id=$2 AND indexed_revision=$3",
+          [owner, data.id, data.revision],
+        );
+        return this.get(owner, data.id, tx);
+      }
       const { item } = await this.get(owner, data.id, tx);
       const previousUsage = await this.capacityUsage(owner, tx);
       if (item.trashedAt)
@@ -1145,7 +1204,7 @@ export class Library {
         signal?.throwIfAborted();
         const items: { rows: (Item & { cursorDate: string })[] } =
           await tx.query<Item & { cursorDate: string }>(
-            `${selection.replace("SELECT i.id,", 'SELECT i.created_at::text AS "cursorDate",i.id,')} WHERE i.owner=$1 AND ${live}
+            `${exportSelection} WHERE i.owner=$1 AND ${live}
           AND ($2::timestamptz IS NULL OR (i.created_at,i.id)>($2::timestamptz,$3::uuid))
           ORDER BY i.created_at,i.id LIMIT 100`,
             [owner, afterDate, afterId],

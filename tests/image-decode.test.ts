@@ -21,12 +21,14 @@ test("24MP image upload and thumbnail share decode capacity, recover after failu
       code: "FILE_BUSY",
     });
     let done = false;
-    const queued = thumbnail(bytes).then((value) => {
+    let read=false;
+    const queued = thumbnail(async()=>{read=true;return bytes;}).then((value) => {
       done = true;
       return value;
     });
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(done, false);
+    assert.equal(read,false);
     release();
     await Promise.all(holds);
     assert.equal((await sharp(await queued).metadata()).width, 144);

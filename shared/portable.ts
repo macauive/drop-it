@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { categorySchema, idSchema, urlSchema } from "./schema.js";
+import { categorySchema, idSchema, archivedUrlSchema } from "./schema.js";
 import { pageSnapshotSchema } from "./page.js";
 
 // The archive is data only. No account identity, credentials, or executable paths.
@@ -21,7 +21,7 @@ export const portableItemSchema = z
     summary: archiveText(4000),
     category: categorySchema,
     tags: z
-      .array(archiveText(40).refine((value) => value.trim().length > 0))
+      .array(archiveText(80).refine((value) => value.trim().length > 0))
       .max(12),
     notes: archiveText(8000),
     isSaved: z.boolean(),
@@ -37,7 +37,7 @@ export const portableSourceSchema = z
   .object({
     id: idSchema,
     originalText: archiveText(50000),
-    url: z.union([urlSchema, z.literal("")]),
+    url: z.union([archivedUrlSchema, z.literal("")]),
     createdAt: portableDate,
     attachmentId: idSchema.nullable(),
     pageSnapshot: pageSnapshotSchema.nullable().optional(),

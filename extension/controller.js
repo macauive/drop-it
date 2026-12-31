@@ -4,6 +4,7 @@ import {
   makeCapture,
   makeManualCapture,
   readValues,
+  webUrl,
   savePayload,
   applyDraftSuggestions,
 } from "./capture.js";
@@ -328,6 +329,7 @@ export function createController(api, origin, transport = fetch) {
             ? {
                 retrieval: undefined,
                 retrievalToken: undefined,
+                duplicateSource: undefined,
                 contentRevision: (draft.contentRevision || 0) + 1,
                 preparedRevision: undefined,
                 preparationNotice: undefined,
@@ -339,8 +341,11 @@ export function createController(api, origin, transport = fetch) {
         const draft = await get(message.id);
         return put({
           ...draft,
+          duplicateSource: undefined,
           retrievalToken: undefined,
-          ...(message.remove ? { retrieval: undefined } : {}),
+          ...(message.remove
+            ? { retrieval: undefined, preparedRevision: undefined }
+            : {}),
         });
       }
       case "save": {
@@ -357,7 +362,13 @@ export function createController(api, origin, transport = fetch) {
           ...savePayload(
             draft,
             message.values,
-            message.allowDuplicate === true,
+            message.allowDuplicate === true &&
+              draft.duplicateSource ===
+                JSON.stringify([
+                  message.values.url,
+                  message.values.text,
+                  draft.retrieval?.id,
+                ]),
           ),
           accountId: draft.accountId,
         };
@@ -397,7 +408,18 @@ export function createController(api, origin, transport = fetch) {
             error.status < 500 &&
             error.code !== "REQUEST_REUSED"
           )
-            await put({ ...pending, attempt: undefined });
+            await put({
+              ...pending,
+              attempt: undefined,
+              duplicateSource:
+                error.code === "DUPLICATE"
+                  ? JSON.stringify([
+                      pending.url,
+                      pending.text,
+                      pending.retrieval?.id,
+                    ])
+                  : undefined,
+            });
           throw error;
         }
       }
@@ -436,10 +458,7 @@ export function createController(api, origin, transport = fetch) {
         return pending;
       }
       if (message?.type === "retrieve") return retrieve(message);
-      if (message?.type === "save" && preparations.has(message.id))
-        return preparations
-          .get(message.id)
-          .then(() => serial(() => dispatch(message)));
+      if (message?.type === "cancel-retrieval") preparations.delete(message.id);
       return serial(async () => {
         await initialize();
         return dispatch(message);
@@ -494,7 +513,8 @@ export function createController(api, origin, transport = fetch) {
         message.automatic &&
         (draft.saved ||
           draft.attempt ||
-          draft.preparedRevision === (draft.contentRevision || 0))
+          (!message.retry &&
+            draft.preparedRevision === (draft.contentRevision || 0)))
       )
         return draft;
       const identity = await verifyConnection();
@@ -507,7 +527,11 @@ export function createController(api, origin, transport = fetch) {
         throw new CaptureError(
           "This capture cannot retrieve a page right now.",
         );
-      const next = { ...draft, retrievalToken: crypto.randomUUID() };
+      const next = {
+        ...draft,
+        duplicateSource: undefined,
+        retrievalToken: crypto.randomUUID(),
+      };
       await put(next);
       return next;
     });
@@ -515,17 +539,27 @@ export function createController(api, origin, transport = fetch) {
       message.automatic &&
       (before.saved ||
         before.attempt ||
-        before.preparedRevision === (before.contentRevision || 0))
+        (!message.retry &&
+          before.preparedRevision === (before.contentRevision || 0)))
     )
       return before;
     try {
+      const retryPage =
+        message.retry &&
+        before.retrieval &&
+        before.text === before.retrieval.snapshot.text;
       const result = await authenticated("/extension/v1/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           accountId: before.accountId,
-          ...(message.automatic ? { fetchPage: !before.text.trim() } : {}),
-          source: { url: before.url, originalText: before.text },
+          ...(message.automatic
+            ? { fetchPage: Boolean(retryPage) || !before.text.trim() }
+            : {}),
+          source: {
+            url: webUrl(before.url),
+            originalText: retryPage ? "" : before.text,
+          },
         }),
       });
       if (
@@ -544,7 +578,7 @@ export function createController(api, origin, transport = fetch) {
         ) ||
         (result.retrieval &&
           (!uuid.test(result.retrieval.id) ||
-            result.retrieval.snapshot?.requestedUrl !== before.url ||
+            result.retrieval.snapshot?.requestedUrl !== webUrl(before.url) ||
             typeof result.retrieval.snapshot.text !== "string" ||
             result.retrieval.snapshot.text.length > 30000))
       )
@@ -569,7 +603,7 @@ export function createController(api, origin, transport = fetch) {
           // An explicit selection and edits to source text always win.
           if (
             current.kind !== "selection" &&
-            !current.text.trim() &&
+            (retryPage || !current.text.trim()) &&
             result.retrieval
           )
             next.text = result.retrieval.snapshot.text;

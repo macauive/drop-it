@@ -8,7 +8,7 @@ import { AppError } from "./errors.js";
 import { cleanPageMarkdown } from "./page-text.js";
 
 export interface PageExtractor {
-  extract(url: string): Promise<PageSnapshot>;
+  extract(url: string, signal?: AbortSignal): Promise<PageSnapshot>;
 }
 const unavailable = () =>
   new AppError(
@@ -201,9 +201,11 @@ export class FirecrawlExtractor implements PageExtractor {
     private readonly transport: typeof fetch = fetch,
     private readonly preflight = preflightPage,
   ) {}
-  async extract(value: string): Promise<PageSnapshot> {
+  async extract(value: string, cancel?: AbortSignal): Promise<PageSnapshot> {
     try {
-      const signal = AbortSignal.timeout(15000);
+      const signal = cancel
+        ? AbortSignal.any([cancel, AbortSignal.timeout(15000)])
+        : AbortSignal.timeout(15000);
       const url = await this.preflight(value, signal);
       // Preflight pins only our HEAD requests. Firecrawl resolves/fetches the
       // URL independently; its network isolation and redirect/DNS protections

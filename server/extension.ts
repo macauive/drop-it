@@ -151,9 +151,9 @@ export function addExtensionRoutes(
     res.json({
       accountId: res.locals.owner,
       pools: pools.rows.map((row) => categorySchema.parse(row.category)),
-      tags: tags.rows.map((row) =>
-        z.string().trim().min(1).max(40).parse(row.tag),
-      ),
+      // A legacy tag may expand past today's input limit after case folding.
+      // Preserve it in details and exports but only offer usable suggestions.
+      tags:tags.rows.map(row=>z.string().trim().min(1).max(80).parse(row.tag)).filter(tag=>tag.length<=40&&tag.toLowerCase().length<=40),
     });
   });
   router.post("/draft", express.json({ limit: "350kb" }), async (req, res) => {

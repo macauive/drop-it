@@ -72,9 +72,11 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await browserRequest(path, {
     method,
+    signal,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -95,7 +97,7 @@ export const client = {
   download: async (id: string) => {
     // Refresh authorization and expiration before exporting, rather than
     // downloading bytes retained by an old widget instance.
-    const detail = await call<Detail>("get_drop", { id });
+    const detail = await call<Detail>("get_drop", { id, includeFile: true });
     const data = detail.fileData ?? detail.imageData;
     if (!data || !detail.source.filename)
       throw new Error("The original file is no longer available.");
@@ -113,13 +115,19 @@ export const client = {
   draft: (
     source: NonNullable<SaveInput["source"]>,
     fetchPage = false,
+    signal?: AbortSignal,
   ): Promise<CaptureDraftResult> =>
     embedded
       ? call("draft_drop", { source, ...(fetchPage ? { fetchPage } : {}) })
-      : api("/api/draft", "POST", {
-          source,
-          ...(fetchPage ? { fetchPage } : {}),
-        }),
+      : api(
+          "/api/draft",
+          "POST",
+          {
+            source,
+            ...(fetchPage ? { fetchPage } : {}),
+          },
+          signal,
+        ),
   search: (input: SearchInput): Promise<SearchResult> =>
     embedded ? call("search_drops", input) : api("/api/search", "POST", input),
   get: (id: string): Promise<Detail> =>

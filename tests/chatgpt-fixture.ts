@@ -219,11 +219,12 @@ export async function chatgptFixture(
     plan = true,
     cookies = cookie,
     claims?: Record<string, unknown>,
+    drop?: string,
   ) => {
     const response = await request(
       "/api/chatgpt/start",
       "POST",
-      { link, plan, ...(link ? { currentPassword: password } : {}) },
+      { link, plan, drop, ...(link ? { currentPassword: password } : {}) },
       cookies,
     );
     const result = await response.json();

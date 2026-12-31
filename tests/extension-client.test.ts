@@ -1547,3 +1547,68 @@ test("automatic preparation invalidates changed text and late results cannot cro
   await assert.rejects(stale);
   await assert.rejects(f.controller.handle({ type: "draft", id: draft.id }));
 });
+
+test("edited host and fragment use one address for preparation and saving", async () => {
+  const f = fixture();
+  await f.controller.handle({ type: "connect" });
+  const draft = await f.controller.handle({ type: "capture" });
+  for (const url of ["https://EXAmple.org", "https://Example.org/#section"]) {
+    const values = { ...f.values(draft), url, text: "" };
+    await f.controller.handle({ type: "update", id: draft.id, values });
+    const id = randomUUID(),
+      requestedUrl = new URL(url).href;
+    f.setDraft(async (init) => {
+      assert.equal(JSON.parse(String(init.body)).source.url, requestedUrl);
+      return response({
+        accountId: f.account().id,
+        draft: { title: "Link", summary: "", category: "Reading", tags: [] },
+        retrieval: { id, snapshot: { requestedUrl, text: "Snapshot" } },
+      });
+    });
+    const ready = await f.controller.handle({ type: "prepare", id: draft.id });
+    const payload = savePayload(ready, f.values(ready));
+    assert.equal(payload.source.url, requestedUrl);
+    assert.equal(payload.source.retrievalId, id);
+  }
+});
+
+test(
+  "Save now completes while optional suggestions are pending",
+  { timeout: 3000 },
+  async () => {
+    const f = fixture();
+    await f.controller.handle({ type: "connect" });
+    const draft = await f.controller.handle({ type: "capture" });
+    let release!: (response: Response) => void;
+    let started!: () => void;
+    const begin = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    f.setDraft(async () => {
+      started();
+      return new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    });
+    const pending = f.controller.handle({ type: "prepare", id: draft.id });
+    await begin;
+    try {
+      const result = await f.controller.handle({
+        type: "save",
+        id: draft.id,
+        values: f.values(draft),
+      });
+      assert.ok(result.saved);
+    } finally {
+      release(
+        response({
+          accountId: f.account().id,
+          draft: { title: "Late", summary: "", category: "Late", tags: [] },
+        }),
+      );
+    }
+    const end = await pending;
+    assert.equal(end.title, draft.title);
+    assert.ok(end.saved);
+  },
+);
