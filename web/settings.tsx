@@ -15,7 +15,7 @@ import {
 import { settingsSchema, type LibrarySettings } from "../shared/schema.js";
 import { api } from "./client.js";
 import { PortabilitySettings } from "./portability.js";
-import { SecuritySettings } from "./security.js";
+import { SecuritySettings, useAccountSecurity } from "./security.js";
 import { message, bytesLabel, Busy, Alert, Panel } from "./ui.js";
 
 const destinations = {
@@ -70,6 +70,9 @@ export default function SettingsPanel({
   initialPage: "home" | Destination;
   onGettingStarted: () => Promise<void>;
 }) {
+  const security = useAccountSecurity();
+  const needsRecovery =
+    security.info && !security.info.recoveryEnabled && !security.info.email;
   const [settings, setSettings] = useState<LibrarySettings | null>(null);
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -214,13 +217,27 @@ export default function SettingsPanel({
                       className="settings-row"
                       data-page={key}
                       aria-label={title}
+                      aria-describedby={`settings-${key}-hint`}
                       disabled={!!busy}
                       onClick={() => navigate(key)}
                     >
                       <Icon size={19} aria-hidden="true" />
                       <span>
                         {title}
-                        <small>{description}</small>
+                        <small
+                          id={`settings-${key}-hint`}
+                          className={
+                            key === "account" && needsRecovery
+                              ? "recovery-hint"
+                              : undefined
+                          }
+                        >
+                          {key === "account" && needsRecovery
+                            ? "Set up account recovery"
+                            : key === "account" && security.loadError
+                              ? "Check your recovery status"
+                              : description}
+                        </small>
                       </span>
                       <ChevronRight size={17} aria-hidden="true" />
                     </button>
@@ -649,6 +666,7 @@ export default function SettingsPanel({
         </div>
         {(page === "account" || page === "sessions") && (
           <SecuritySettings
+            security={security}
             key={page}
             sessionsOnly={page === "sessions"}
             disabled={busy !== null}

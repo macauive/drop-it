@@ -29,10 +29,7 @@
     );
     const settings = find('button[aria-label="Settings"]');
     settings.click();
-    const sessions = await until(
-      () => find('[data-page="sessions"]'),
-      "settings menu",
-    );
+    await until(() => find('[data-page="sessions"]'), "settings menu");
     if (
       document.querySelectorAll(".settings-logout").length !== 1 ||
       find(
@@ -40,7 +37,31 @@
       )
     )
       throw new Error("one sign-out location");
-    sessions.click();
+    await until(
+      () =>
+        find('[data-page="account"] .recovery-hint')?.textContent ===
+        "Set up account recovery",
+      "recovery reminder in Settings",
+    );
+    if (
+      find('[aria-label="Protect your library"]') ||
+      find(".library-content")?.textContent.includes("Set up account recovery")
+    )
+      throw new Error("recovery reminder in library");
+    find('[data-page="account"]').click();
+    await until(
+      () =>
+        find(".security-settings")?.innerText.includes(
+          "Generate recovery code",
+        ),
+      "recovery setup",
+    );
+    find(".panel-back").click();
+    await until(
+      () => document.activeElement === find('[data-page="account"]'),
+      "account focus",
+    );
+    find('[data-page="sessions"]').click();
     const current = await until(
       () => find(".current-session"),
       "current browser",

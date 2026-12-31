@@ -259,29 +259,10 @@ function SecurityActionForm({
   );
 }
 
-export function SecuritySettings({
-  sessionsOnly,
-  disabled,
-  beginAction,
-  endAction,
-  onSignedOut,
-}: {
-  disabled: boolean;
-  sessionsOnly: boolean;
-  beginAction: () => boolean;
-  endAction: () => void;
-  onSignedOut: (notice: string) => void;
-}) {
+export function useAccountSecurity() {
   const [info, setInfo] = useState<SecurityInfo | null>(null);
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [action, setAction] = useState<SecurityAction | null>(null);
-  const [recoveryCode, setRecoveryCode] = useState("");
-  const [notice, setNotice] = useState("");
-  const trigger = useRef<HTMLElement | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const recoveryTrigger = useRef<HTMLButtonElement>(null);
-  const codePanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
     api<unknown>("/api/security")
@@ -300,6 +281,36 @@ export function SecuritySettings({
       active = false;
     };
   }, [attempt]);
+  const reload = () => {
+    setLoadError("");
+    setAttempt((value) => value + 1);
+  };
+  return { info, setInfo, loadError, reload };
+}
+
+export function SecuritySettings({
+  security,
+  sessionsOnly,
+  disabled,
+  beginAction,
+  endAction,
+  onSignedOut,
+}: {
+  disabled: boolean;
+  sessionsOnly: boolean;
+  security: ReturnType<typeof useAccountSecurity>;
+  beginAction: () => boolean;
+  endAction: () => void;
+  onSignedOut: (notice: string) => void;
+}) {
+  const { info, setInfo, loadError, reload } = security;
+  const [action, setAction] = useState<SecurityAction | null>(null);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [notice, setNotice] = useState("");
+  const trigger = useRef<HTMLElement | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const recoveryTrigger = useRef<HTMLButtonElement>(null);
+  const codePanel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (recoveryCode) codePanel.current?.focus();
   }, [recoveryCode]);
@@ -347,7 +358,7 @@ export function SecuritySettings({
             : value,
         );
         setAction(null);
-        setAttempt((value) => value + 1);
+        reload();
       } else if (action.kind === "logout-all") {
         await confirmedAction("/api/logout-all", { currentPassword });
         onSignedOut(
@@ -384,7 +395,7 @@ export function SecuritySettings({
           );
           setNotice("Browser session revoked.");
           closeAction();
-          setAttempt((value) => value + 1);
+          reload();
         }
       }
     } finally {
@@ -406,13 +417,7 @@ export function SecuritySettings({
       </h3>
       <ErrorMessage text={loadError} />
       {loadError && (
-        <button
-          disabled={disabled}
-          onClick={() => {
-            setLoadError("");
-            setAttempt((value) => value + 1);
-          }}
-        >
+        <button disabled={disabled} onClick={reload}>
           Retry account security
         </button>
       )}
@@ -437,11 +442,12 @@ export function SecuritySettings({
               <EmailAuthForm
                 mode="link"
                 disabled={disabled || Boolean(recoveryCode)}
-                onComplete={() => {
+                onComplete={(email) => {
+                  setInfo((value) => (value ? { ...value, email } : value));
                   setNotice(
                     "Email verified. Your library and connected apps are unchanged.",
                   );
-                  setAttempt((value) => value + 1);
+                  reload();
                 }}
               />
             ) : (

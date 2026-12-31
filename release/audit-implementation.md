@@ -15,7 +15,7 @@ Branch `drop-it-improvements` starts at `7cb7cf0` on upstream main. The changes 
 | 07 | Search checks the scoped query cache before embedding. The worker yields after a batch and leaves capacity for interactive work. | `server/library.ts`, `server/search-index.ts` |
 | 08 | List previews carry bounded text and pool suggestions. Transcriptions load on open. MCP originals require an explicit request with fresh owner checks. The current widget also accepts prior search responses. | `server/item-views.ts`, `shared/mcp-results.ts`, `tests/widget-lifecycle.test.ts` |
 | 09 | A widget without a search result offers Browse library. Host updates protect edits, preserve draft notices and avoid assuming a zero total. | `web/embedded.ts`, `web/library.tsx` |
-| 10 | The library puts capture and search ahead of compact setup and recovery reminders. Settings keeps setup reachable. | `web/library.tsx`, `web/settings.tsx` |
+| 10 | The library keeps capture and search above the compact setup guide. Settings shows a recovery reminder in the Account & recovery row only when needed. | `web/library.tsx`, `web/settings.tsx` |
 | 11 | Capture opens on a focused note or link. File attachment, local title suggestions and direct save work without AI. | `web/capture.tsx`, `tests/capture-title.test.ts` |
 | 12 | Pending text is distinguished from the applied query. Active filters are visible and removable. The browser starts in Keyword mode. | `web/library.tsx` |
 | 13 | Refresh keeps existing rows mounted. Bookmark actions preserve focus and announce changes. | `web/library.tsx`, `tests/library-journey.html` |

@@ -33,13 +33,10 @@ import {
   type SaveInput,
   type SearchResult,
   idSchema,
-  type SecurityInfo,
   type DraftResult,
   type SearchInput,
-  securityInfoSchema,
 } from "../shared/schema.js";
 import {
-  api,
   client,
   ClientError,
   embedded,
@@ -204,36 +201,17 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
   const [hasRequestedSearch, setHasRequestedSearch] = useState(!embedded);
   const [offset, setOffset] = useState(0),
     [tick, setTick] = useState(0),
-    [settingsPage, setSettingsPage] = useState<
-      "home" | "account" | "connections" | null
-    >(
+    [settingsPage, setSettingsPage] = useState<"home" | "connections" | null>(
       new URLSearchParams(location.search).has("chatgpt")
         ? "connections"
         : null,
-    ),
-    [security, setSecurity] = useState<SecurityInfo | null>(null),
-    [recoveryDeferred, setRecoveryDeferred] = useState(false);
-  const [securityNotice, setSecurityNotice] = useState("");
+    );
   const guide = useOnboarding(tick);
   const reloadGuide = guide.reload;
   const refresh = useCallback(() => {
     setHasRequestedSearch(true);
     setTick((v) => v + 1);
   }, []);
-  const loadSecurity = useCallback(() => {
-    if (embedded) return;
-    api<unknown>("/api/security")
-      .then((value) => {
-        setSecurity(securityInfoSchema.parse(value));
-        setSecurityNotice("");
-      })
-      .catch(() =>
-        setSecurityNotice(
-          "Recovery status could not be checked. Open Settings to review your account security.",
-        ),
-      );
-  }, []);
-  useEffect(loadSecurity, [loadSecurity]);
   useEffect(() => {
     if (embedded && !hasRequestedSearch) return;
     let active = true;
@@ -654,11 +632,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               </button>
             </p>
           )}
-          {securityNotice && (
-            <p className="field-note" role="status">
-              {securityNotice}
-            </p>
-          )}
           {embedded && !known && !loading && !error && (
             <p className="onboarding-notice">
               Ask ChatGPT to find or save a drop, or{" "}
@@ -941,25 +914,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                   }}
                 />
               </details>
-            )}
-          {!embedded &&
-            !recoveryDeferred &&
-            security &&
-            !security.recoveryEnabled &&
-            !security.email && (
-              <section
-                className="onboarding-notice"
-                aria-label="Protect your library"
-              >
-                <div className="actions">
-                  <button onClick={() => setSettingsPage("account")}>
-                    Set up account recovery
-                  </button>
-                  <button onClick={() => setRecoveryDeferred(true)}>
-                    Later
-                  </button>
-                </div>
-              </section>
             )}
           <div
             role="status"
@@ -1248,10 +1202,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 }
               });
             }}
-            onClose={() => {
-              setSettingsPage(null);
-              loadSecurity();
-            }}
+            onClose={() => setSettingsPage(null)}
             onChanged={refresh}
             onSignedOut={(notice) => {
               setSettingsPage(null);

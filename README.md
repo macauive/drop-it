@@ -23,7 +23,7 @@ Configuration is read from `private/.env` when present; a root `.env` is not loa
 
 This inventory describes the current source. Deployment and live-host evidence are recorded separately in [release verification](release/verification-2026-10-01.md), the [ChatGPT checklist](release/chatgpt-verification-checklist.md), and the [operations runbook](release/operations-runbook.md).
 
-- Local owner setup, password login, password changes, one-time recovery codes, expiring browser sessions, individual session revocation and sign out everywhere. The library reminds users who have no recovery code; dismissal lasts until the next sign-in.
+- Local owner setup, password login, password changes, one-time recovery codes, expiring browser sessions, individual session revocation and sign out everywhere. Settings highlights Account & recovery when neither a verified email nor a recovery code is available.
 - OAuth authorization-code flow with PKCE, exact redirect allowlists, rotating refresh tokens with family revocation on replay, scope checks and revocation using the official MCP SDK. Disconnecting also invalidates previously approved authorization codes.
 - Text/link capture, clipboard-image paste, and private PNG/JPEG/WebP, PDF, TXT, Markdown, CSV and JSON uploads (10 MiB per file; 250 MiB per-owner attachment quota by default). Images are limited to 25 megapixels, PDFs to 30 unencrypted pages, and UTF-8 text files to 50,000 characters. Unsupported formats, invalid content and filename traversal are rejected.
 - Original sources stored independently of editable drops; multiple drops may reference one source. Source URLs retain their fragments and hash routes. A separate normalized URL, without its fragment, is used to warn about duplicate sources.
