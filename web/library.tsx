@@ -7,7 +7,8 @@ import React, {
 } from "react";
 
 import { DropPreview } from "./drop-preview.js";
-import { PoolFilter } from "./pool-filter.js";
+import { dropSummary } from "./drop-summary.js";
+import { PoolFilter, MovePool, TagFilter } from "./pool-filter.js";
 import { poolTones } from "./pool-colors.js";
 import {
   LayoutSwitcher,
@@ -25,6 +26,7 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Tags,
   X,
   FolderOpen,
   Settings,
@@ -105,7 +107,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
   const [tag, setTag] = useState(""),
     [after, setAfter] = useState(""),
     [before, setBefore] = useState("");
-  const [tagDraft, setTagDraft] = useState("");
+  const [moving, setMoving] = useState<Item | null>(null);
   // Preserve the host's selected mode when paging; new UI searches use both words and meaning.
   const [requestedSearchMode, setRequestedSearchMode] = useState<
     "keyword" | "semantic" | "hybrid"
@@ -197,8 +199,8 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
   );
   const occupied = useRef(false);
   useLayoutEffect(() => {
-    occupied.current = adding || Boolean(selected);
-  }, [adding, selected]);
+    occupied.current = adding || Boolean(selected || moving);
+  }, [adding, selected, moving]);
   const [pageSize, setPageSize] = useState(30);
   const [hasRequestedSearch, setHasRequestedSearch] = useState(!embedded);
   const [offset, setOffset] = useState(0),
@@ -317,7 +319,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
         setView(input.view ?? "All drops");
         setCategory(input.category ?? "");
         setTag(input.tag ?? "");
-        setTagDraft(input.tag ?? "");
         setAfter(input.after ?? "");
         setBefore(input.before ?? "");
         setRequestedSearchMode(input.mode ?? "hybrid");
@@ -359,7 +360,17 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     void connectEmbedded().catch(() => receive());
     return unsubscribe;
   }, []);
+  const resetScope = () => {
+    setCategory("");
+    setTag("");
+    setAfter("");
+    setBefore("");
+  };
   const changeView = (value: (typeof views)[number]) => {
+    resetScope();
+    setQuery("");
+    setSearchDraft("");
+    setModeDraft(requestedSearchMode);
     setView(value);
     setOffset(0);
     setHasRequestedSearch(true);
@@ -371,20 +382,16 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     setHasRequestedSearch(true);
   };
   const searchAllDrops = () => {
-    setCategory("");
-    setTag("");
-    setTagDraft("");
-    setAfter("");
-    setBefore("");
-    changeView("All drops");
+    resetScope();
+    setView("All drops");
+    if (embedded) rememberEmbeddedView("All drops");
+    setOffset(0);
+    setHasRequestedSearch(true);
   };
   const clearFilters = () => {
-    setCategory("");
-    setTag("");
-    setTagDraft("");
-    setAfter("");
-    setBefore("");
-    changeView(view);
+    resetScope();
+    setOffset(0);
+    setHasRequestedSearch(true);
   };
   const [bookmarkBusy, setBookmarkBusy] = useState<string | null>(null);
   const bookmarkLock = useRef(false);
@@ -468,6 +475,11 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     () => poolTones(data.categories),
     [data.categories],
   );
+  const poolCounts = React.useMemo(
+    () =>
+      new Map(data.categories.map((name, i) => [name, data.poolCounts?.[i]])),
+    [data.categories, data.poolCounts],
+  );
   const [poolQuery, setPoolQuery] = useState("");
   const viewName = (value: string) => (value === "Saved" ? "Bookmarks" : value);
   const total = (data.counts["All drops"] ?? 0) + (data.counts.Trash ?? 0);
@@ -485,7 +497,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             label: `Tag: ${tag}`,
             remove: () => {
               setTag("");
-              setTagDraft("");
             },
           },
         ]
@@ -553,6 +564,8 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 <button
                   key={name}
                   className={`nav-item ${category === name ? "active" : ""}`}
+                  title={name}
+                  aria-pressed={category === name}
                   onClick={() => filterByPool(category === name ? "" : name)}
                 >
                   <span
@@ -561,6 +574,9 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                     ●
                   </span>
                   <span className="pool-name">{name}</span>
+                  {poolCounts.get(name) !== undefined && (
+                    <span className="nav-count">{poolCounts.get(name)}</span>
+                  )}
                 </button>
               ))}
           </nav>
@@ -693,7 +709,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               event.preventDefault();
               setRequestedSearchMode(modeDraft);
               setQuery(searchDraft.trim());
-              setTag(tagDraft.trim());
               setOffset(0);
               refresh();
             }}
@@ -712,8 +727,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               />
               {query &&
               searchDraft.trim() === query &&
-              modeDraft === requestedSearchMode &&
-              tagDraft.trim() === tag ? (
+              modeDraft === requestedSearchMode ? (
                 <button
                   type="button"
                   className="icon-button"
@@ -758,7 +772,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             </button>
           </form>
           {(searchDraft.trim() !== query ||
-            tagDraft.trim() !== tag ||
             modeDraft !== requestedSearchMode) && (
             <p className="pending-query" role="status">
               Showing {query ? `“${query}”` : "current results"}. Press Enter to
@@ -812,16 +825,19 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 tones={tones}
                 onChange={filterByPool}
               />
-              <label>
-                Tag
-                <input
-                  value={tagDraft}
-                  maxLength={40}
-                  placeholder="Any tag"
-                  onChange={(e) => setTagDraft(e.target.value)}
-                  form="search-form"
+              {filtersOpen && (
+                <TagFilter
+                  key={view}
+                  data={data}
+                  view={view}
+                  value={tag}
+                  onChange={(name) => {
+                    setTag(name);
+                    setOffset(0);
+                    setHasRequestedSearch(true);
+                  }}
                 />
-              </label>
+              )}
               <label>
                 Created from
                 <input
@@ -880,7 +896,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                     setView("All drops");
                     setCategory("");
                     setTag("");
-                    setTagDraft("");
                     setAfter("");
                     setBefore("");
                     setRequestedSearchMode("keyword");
@@ -937,122 +952,159 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 </div>
               )}
               <div className={`item-list layout-${layout}`}>
-                {data.items.map((item) => (
-                  <div key={item.id} className="item-row">
-                    <button
-                      className="item-open"
-                      onClick={() => {
-                        setHostDetail(undefined);
-                        openDrop(item.id);
-                      }}
-                    >
-                      {layout !== "compact" && (
-                        <DropPreview
-                          sourceId={item.sourceId}
-                          hasImage={item.hasImage}
-                          hasLink={Boolean(item.sourceUrl)}
-                          enabled={!embedded}
-                          size={layout === "icon" ? "grid" : "list"}
+                {data.items.map((item) => {
+                  const host = safeHost(item.sourceUrl);
+                  const poolClass = `category-tag ${tones.get(item.category.trim().toLowerCase()) ?? ""}`;
+                  return (
+                    <div key={item.id} className="item-row">
+                      <div className="item-open">
+                        <button
+                          type="button"
+                          className="open-drop"
+                          aria-label={item.title}
+                          title={item.title}
+                          onClick={() => {
+                            setHostDetail(undefined);
+                            openDrop(item.id);
+                          }}
+                        />
+                        {layout !== "compact" && (
+                          <DropPreview
+                            sourceId={item.sourceId}
+                            hasImage={item.hasImage}
+                            host={host}
+                            enabled={!embedded}
+                            size={layout === "icon" ? "grid" : "list"}
+                          />
+                        )}
+                        <span className="item-copy">
+                          <span className="item-title" aria-hidden="true">
+                            {item.title}
+                          </span>
+                          {layout === "standard" && (
+                            <span className="item-summary">
+                              {dropSummary(item)}
+                            </span>
+                          )}
+                          {layout === "standard" && query && item.matchType && (
+                            <span className="match-evidence">
+                              {item.matchType === "semantic"
+                                ? "Related meaning"
+                                : item.matchType === "both"
+                                  ? "Text and meaning match"
+                                  : "Text match"}
+                              {item.matchSnippet
+                                ? ` · ${item.matchSnippet}`
+                                : ""}
+                            </span>
+                          )}
+                          <span className="tags">
+                            {item.trashedAt ? (
+                              <span className={poolClass} title={item.category}>
+                                {item.category}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`${poolClass} move-trigger`}
+                                title={`Move from ${item.category} to another pool`}
+                                aria-label={`Change pool for ${item.title}, currently ${item.category}`}
+                                aria-haspopup="dialog"
+                                disabled={bookmarkBusy === item.id}
+                                onClick={() => setMoving(item)}
+                              >
+                                <span>{item.category}</span>
+                                <ChevronDown size={12} aria-hidden="true" />
+                              </button>
+                            )}
+                            {item.sourceUrl && (
+                              <span className="host">{host}</span>
+                            )}
+                            {item.fileType && (
+                              <span className="file-kind">{item.fileType}</span>
+                            )}
+                            {item.deleteAfter && (
+                              <span className="deadline">
+                                Deletes {deletionDate(item.deleteAfter)}
+                              </span>
+                            )}
+                            {layout === "standard" && item.tags.length > 0 && (
+                              <>
+                                <span className="item-tags">
+                                  {item.tags
+                                    .slice(0, 3)
+                                    .map((tag) => `#${tag}`)
+                                    .join("  ")}
+                                </span>
+                                <span className="tag-count">
+                                  <Tags size={13} aria-hidden="true" />
+                                  <span className="sr-only">Tags </span>
+                                  {item.tags.length}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        </span>
+                        {layout === "standard" && (
+                          <span
+                            className="item-date"
+                            title={
+                              item.deleteAfter
+                                ? deletionDate(item.deleteAfter)
+                                : undefined
+                            }
+                          >
+                            {date(item.deleteAfter ?? item.createdAt)}
+                          </span>
+                        )}
+                      </div>
+                      {item.trashedAt ? (
+                        <button
+                          className="restore-row"
+                          onClick={() => void restore(item)}
+                        >
+                          Restore
+                        </button>
+                      ) : (
+                        <SaveRibbon
+                          name={item.title}
+                          saved={item.isSaved}
+                          disabled={bookmarkBusy !== null}
+                          onClick={() => void toggleBookmark(item)}
                         />
                       )}
-                      <span className="item-copy">
-                        <span className="item-title">{item.title}</span>
-                        {layout === "standard" && (
-                          <span className="item-summary">
-                            {item.summary || item.notes || item.excerpt}
-                          </span>
-                        )}
-                        {layout === "standard" && query && item.matchType && (
-                          <span className="match-evidence">
-                            {item.matchType === "semantic"
-                              ? "Related meaning"
-                              : item.matchType === "both"
-                                ? "Text and meaning match"
-                                : "Text match"}
-                            {item.matchSnippet ? ` · ${item.matchSnippet}` : ""}
-                          </span>
-                        )}
-                        <span className="tags">
-                          <span
-                            className={`category-tag ${tones.get(item.category.trim().toLowerCase())}`}
-                            title={item.category}
-                          >
-                            {item.category}
-                          </span>
-                          {item.sourceUrl && (
-                            <span className="host">
-                              {safeHost(item.sourceUrl)}
-                            </span>
-                          )}
-                          {item.fileType && <span>{item.fileType}</span>}
-                          {item.deleteAfter && (
-                            <span className="deadline">
-                              Deletes {deletionDate(item.deleteAfter)}
-                            </span>
-                          )}
-                          {layout === "standard" &&
-                            item.tags
-                              .slice(0, 3)
-                              .map((tag) => <span key={tag}>#{tag}</span>)}
-                        </span>
-                      </span>
-                      {layout === "standard" && (
-                        <span
-                          className="item-date"
-                          title={
-                            item.deleteAfter
-                              ? deletionDate(item.deleteAfter)
-                              : undefined
-                          }
-                        >
-                          {date(item.deleteAfter ?? item.createdAt)}
-                        </span>
-                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {(offset > 0 || data.total > pageSize) && (
+                <div className="pagination">
+                  <span>
+                    {offset + 1}-{Math.min(offset + pageSize, data.total)} of{" "}
+                    {data.total}
+                  </span>
+                  <div className="actions">
+                    <button
+                      disabled={offset === 0}
+                      onClick={() => {
+                        setOffset((v) => Math.max(0, v - pageSize));
+                        setHasRequestedSearch(true);
+                      }}
+                    >
+                      Previous
                     </button>
-                    {item.trashedAt ? (
-                      <button
-                        className="restore-row"
-                        onClick={() => void restore(item)}
-                      >
-                        Restore
-                      </button>
-                    ) : (
-                      <SaveRibbon
-                        name={item.title}
-                        saved={item.isSaved}
-                        disabled={bookmarkBusy !== null}
-                        onClick={() => void toggleBookmark(item)}
-                      />
-                    )}
+                    <button
+                      disabled={offset + pageSize >= data.total}
+                      onClick={() => {
+                        setOffset((v) => v + pageSize);
+                        setHasRequestedSearch(true);
+                      }}
+                    >
+                      Next
+                    </button>
                   </div>
-                ))}
-              </div>
-              <div className="pagination">
-                <span>
-                  {offset + 1}-{Math.min(offset + pageSize, data.total)} of{" "}
-                  {data.total}
-                </span>
-                <div className="actions">
-                  <button
-                    disabled={offset === 0}
-                    onClick={() => {
-                      setOffset((v) => Math.max(0, v - pageSize));
-                      setHasRequestedSearch(true);
-                    }}
-                  >
-                    Previous
-                  </button>
-                  <button
-                    disabled={offset + pageSize >= data.total}
-                    onClick={() => {
-                      setOffset((v) => v + pageSize);
-                      setHasRequestedSearch(true);
-                    }}
-                  >
-                    Next
-                  </button>
                 </div>
-              </div>
+              )}
             </>
           ) : (
             <div className="empty">
@@ -1127,6 +1179,27 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
           </span>
         </footer>
       </main>
+      {moving && (
+        <MovePool
+          item={moving}
+          categories={data.categories}
+          tones={tones}
+          onClose={() => setMoving(null)}
+          onConflict={() => {
+            setMoving(null);
+            setNotice(
+              "This drop changed. Check its latest pool and try again.",
+            );
+            refresh();
+          }}
+          onMoved={(name) => {
+            setMoving(null);
+            setUndo(null);
+            setNotice(`Moved to ${name}.`);
+            refresh();
+          }}
+        />
+      )}
       {adding && (
         <Capture
           categories={data.categories}

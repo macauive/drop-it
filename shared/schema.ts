@@ -316,6 +316,8 @@ export type SearchResult = {
   total: number;
   counts: Record<string, number>;
   categories: string[];
+  /** Same order as categories. Omitted by earlier clients. */
+  poolCounts?: number[];
   aiAvailable: boolean;
   pageAvailable?: boolean;
   ranking?: string;

@@ -112,6 +112,8 @@
     open.click();
     const text = await until(() => find(".capture textarea"), "manual capture");
     if (text !== document.activeElement) throw new Error("capture focus");
+    if (!find(".capture-title-pool input[list]")?.getClientRects().length)
+      throw new Error("visible capture pool");
     set(text, note);
     const sourceUrl = "https://example.org/" + crypto.randomUUID();
     set(find('.capture input[type="url"]'), sourceUrl);
@@ -152,6 +154,23 @@
       throw new Error("phone layout");
     if (!row.querySelector(".tags > .category-tag:first-child + .host"))
       throw new Error("pool comes first");
+    if (find(".pagination")) throw new Error("unnecessary pagination");
+    row.querySelector(".move-trigger").click();
+    const move = await until(() => find(".move-pool input"), "move pool");
+    const poolName = "Journey " + crypto.randomUUID().slice(0, 8);
+    set(move, poolName);
+    (
+      await until(
+        () => find(".move-pool li svg.lucide-plus")?.closest("li"),
+        "new pool",
+      )
+    ).click();
+    await until(
+      () =>
+        !find(".move-pool") &&
+        row.querySelector(".move-trigger").textContent === poolName,
+      "quick move",
+    );
     const ribbon = find(".item-row .save-ribbon");
     ribbon.focus();
     ribbon.click();
@@ -194,8 +213,30 @@
       () => pool.textContent === "All pools" && !find(".filter-chip"),
       "clear pool",
     );
+    pool.click();
+    (
+      await until(
+        () =>
+          Array.from(
+            document.querySelectorAll('.pool-filter [role="option"]'),
+          ).find((el) => el.textContent.includes(name)),
+        "choose pool again",
+      )
+    ).click();
+    await until(() => find(".filter-chip"), "pool chip");
     filters.click();
     await until(() => options.hidden, "close pool filters");
+    find('[aria-label^="Bookmarks "]').click();
+    await until(
+      () =>
+        !find(".filter-chip") && find("h1").textContent.includes("Bookmarks"),
+      "view clears filters",
+    );
+    find('[aria-label^="All drops "]').click();
+    await until(
+      () => find("h1").textContent.includes("All drops"),
+      "back to all",
+    );
     open.click();
     const duplicate = await until(
       () => find(".capture textarea"),

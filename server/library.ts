@@ -24,6 +24,7 @@ import {
   type Item,
   type Source,
   type SearchResult,
+  type SearchInput,
   type CaptureDraftResult,
 } from "../shared/schema.js";
 import { pageSnapshotSchema, type PageSnapshot } from "../shared/page.js";
@@ -617,6 +618,25 @@ export class Library {
       filename: rows[0].filename,
     };
   }
+  // Suggest across the whole active view, even when search results are paginated.
+  async suggestedTags(owner: string, view: SearchInput["view"]) {
+    const { filtered, params } = scopeFilter(
+      owner,
+      searchScope(searchSchema.parse({ view })),
+    );
+    const { rows } = await this.db.query<{ tag: string }>(
+      `SELECT t.tag FROM items i CROSS JOIN LATERAL unnest(i.tags) AS t(tag)
+       WHERE ${filtered} AND length(t.tag) BETWEEN 1 AND 40
+       GROUP BY t.tag ORDER BY count(*) DESC, t.tag LIMIT 100`,
+      params,
+    );
+    return rows
+      .map((row) => row.tag)
+      .filter(
+        (tag) =>
+          typeof tag === "string" && tag.length <= 40 && tag.trim().length > 0,
+      );
+  }
   async search(owner: string, input: unknown): Promise<SearchResult> {
     const q = searchSchema.parse(input);
     const { aiSearchEnabled } = await this.preferences(owner);
@@ -849,9 +869,19 @@ export class Library {
       count(*) FILTER (WHERE trashed_at > clock_timestamp()-interval '7 days') AS trash FROM items WHERE owner=$1`,
       [owner],
     );
-    const categoryRows = await this.db.query<{ category: string }>(
-      "SELECT category FROM items WHERE owner=$1 AND (trashed_at IS NULL OR trashed_at > clock_timestamp()-interval '7 days') GROUP BY category ORDER BY count(*) DESC,category LIMIT 100",
-      [owner],
+    // Keep the suggestion order stable across views. Counts describe that view
+    // before applying the current query or pool, just like the sidebar totals.
+    const categoryRows = await this.db.query<{
+      category: string;
+      matches: number;
+    }>(
+      `SELECT category, count(*) FILTER (WHERE CASE
+         WHEN $2::text='Trash' THEN trashed_at IS NOT NULL
+         WHEN $2::text='Saved' THEN trashed_at IS NULL AND is_saved
+         ELSE trashed_at IS NULL END)::int AS matches
+       FROM items WHERE owner=$1 AND (trashed_at IS NULL OR trashed_at > clock_timestamp()-interval '7 days')
+       GROUP BY category ORDER BY count(*) DESC,category LIMIT 100`,
+      [owner, q.view],
     );
     return {
       items: items.map((item) =>
@@ -868,6 +898,7 @@ export class Library {
       categories: categoryRows.rows.map((row) =>
         categorySchema.parse(row.category),
       ),
+      poolCounts: categoryRows.rows.map((row) => row.matches),
       total: resultTotal,
       ...(searchIndex ? { searchIndex } : {}),
       ...(searchNotice ? { searchNotice } : {}),

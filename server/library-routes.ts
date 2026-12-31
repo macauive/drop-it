@@ -43,6 +43,13 @@ export function addLibraryRoutes(
       }, size),
     );
   });
+  app.get("/api/tags", async (req, res) => {
+    const { view } = searchSchema
+      .pick({ view: true })
+      .strict()
+      .parse(req.query);
+    res.json(await library.suggestedTags(res.locals.owner, view));
+  });
   app.post("/api/search", async (req, res) => {
     const input = searchSchema.parse(req.body);
     const result = await library.search(res.locals.owner, input);

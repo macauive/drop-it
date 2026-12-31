@@ -60,6 +60,7 @@ export const historicalSearchResultSchema = z
     total: z.number().int().nonnegative(),
     counts: z.record(z.enum(views), z.number().int().nonnegative()),
     categories: z.array(z.string().min(1).max(60)),
+    poolCounts: z.array(z.number().int().nonnegative()).max(100).optional(),
     aiAvailable: z.boolean(),
     pageAvailable: z.boolean().optional(),
     ranking: z
