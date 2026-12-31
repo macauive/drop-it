@@ -19,9 +19,7 @@
       "value",
     ).set;
     setter.call(element, value);
-    element.dispatchEvent(
-      new window.Event("input", { bubbles: true }),
-    );
+    element.dispatchEvent(new window.Event("input", { bubbles: true }));
   }
   try {
     const note = "Synthetic journey " + crypto.randomUUID();
@@ -29,11 +27,47 @@
       () => find('[aria-label="New drop"]'),
       "library startup",
     );
+    const settings = find('button[aria-label="Settings"]');
+    settings.click();
+    const sessions = await until(
+      () => find('[data-page="sessions"]'),
+      "settings menu",
+    );
+    if (
+      document.querySelectorAll(".settings-logout").length !== 1 ||
+      find(
+        '.app > main [aria-label="Sign out"], .sidebar [aria-label="Sign out"]',
+      )
+    )
+      throw new Error("one sign-out location");
+    sessions.click();
+    const current = await until(
+      () => find(".current-session"),
+      "current browser",
+    );
+    if (
+      current.closest("li").querySelector("button") ||
+      !find('[aria-describedby="logout-all-note"]')
+    )
+      throw new Error("session scope");
+    find(".panel-back").click();
+    await until(
+      () => document.activeElement === find('[data-page="sessions"]'),
+      "settings focus",
+    );
+    find('[data-page="backup"]').click();
+    await until(
+      () => find("#settings-portability")?.getClientRects().length,
+      "backup navigation",
+    );
+    find('[aria-label="Close panel"]').click();
+    await until(() => !find("dialog"), "dismiss settings");
     open.click();
     const text = await until(() => find(".capture textarea"), "manual capture");
-    if (text !== document.activeElement)
-      throw new Error("capture focus");
+    if (text !== document.activeElement) throw new Error("capture focus");
     set(text, note);
+    const sourceUrl = "https://example.org/" + crypto.randomUUID();
+    set(find('.capture input[type="url"]'), sourceUrl);
     (
       await until(() => find(".capture .primary:enabled"), "save enabled")
     ).click();
@@ -42,9 +76,7 @@
     ).click();
     await until(() => find(".edit-form"), "edit form");
     set(find(".edit-form input"), note + " revised");
-    const fields = document.querySelectorAll(
-      ".edit-form textarea",
-    );
+    const fields = document.querySelectorAll(".edit-form textarea");
     set(fields[1], "Synthetic note");
     (
       await until(
@@ -71,6 +103,8 @@
       document.documentElement.scrollWidth > window.innerWidth
     )
       throw new Error("phone layout");
+    if (!row.querySelector(".tags > .category-tag:first-child + .host"))
+      throw new Error("pool comes first");
     const ribbon = find(".item-row .save-ribbon");
     ribbon.focus();
     ribbon.click();
@@ -78,14 +112,14 @@
       () => ribbon.getAttribute("aria-pressed") === "true",
       "bookmark",
     );
-    if (document.activeElement !== ribbon)
-      throw new Error("bookmark focus");
+    if (document.activeElement !== ribbon) throw new Error("bookmark focus");
     open.click();
     const duplicate = await until(
       () => find(".capture textarea"),
       "second capture",
     );
     set(duplicate, note);
+    set(find('.capture input[type="url"]'), sourceUrl);
     (
       await until(
         () => find(".capture .primary:enabled"),
@@ -96,17 +130,17 @@
       () => find(".capture")?.innerText.includes("Create another copy"),
       "duplicate review",
     );
-    set(duplicate, note + " new");
+    set(find('.capture input[type="url"]'), sourceUrl + "/new");
     await until(
       () => !find(".capture").innerText.includes("Create another copy"),
       "stale duplicate approval",
     );
-    document.title="Passed browser checks";
+    document.title = "Passed browser checks";
     status.textContent =
-      "Passed · manual capture, combined edit, Back, phone layout, bookmark focus and duplicate reset";
+      "Passed · settings, session controls, pool order, capture, edit, Back, layout, bookmark focus and duplicate reset";
     await fetch("/verification/passed", { method: "POST" });
   } catch (error) {
-    document.title="Failed · "+error.message;
+    document.title = "Failed · " + error.message;
     status.textContent = "Failed · " + error.message;
   }
 </script>

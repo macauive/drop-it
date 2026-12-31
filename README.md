@@ -63,7 +63,7 @@ Migration 13 adds a nullable snapshot column and temporary capture table without
 
 ### Account security and recovery
 
-Open Settings to change your password, generate a recovery code, review active browser sessions, or sign out everywhere. Each change requires your current password. New passwords must have 15–128 characters; existing shorter passwords remain usable for login and reauthentication. This follows [OWASP's guidance for password-only authentication and sensitive account changes](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
+Choose **Settings → Sign out** to leave this browser. **Account & recovery** manages your password and recovery code. **Browser sessions** lets you review active browsers, revoke another session or sign out everywhere. Those security changes require your current password. New passwords must have 15–128 characters; existing shorter passwords remain usable for login and reauthentication. This follows [OWASP's guidance for password-only authentication and sensitive account changes](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
 
 Save your recovery code in a password manager or another secure offline location. The app shows it once and stores only its hash. Generating another code immediately invalidates the previous one. If you forget your password, select **Forgot password?** on the login screen and enter your code with a new password. Offline recovery does not require email. The code works once. Accounts with a verified email can also request an email password reset from the sign-in screen.
 

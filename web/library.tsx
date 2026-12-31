@@ -21,7 +21,6 @@ import {
 import {
   ArrowRight,
   ChevronDown,
-  LogOut,
   Plus,
   Search,
   X,
@@ -205,10 +204,14 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
   const [hasRequestedSearch, setHasRequestedSearch] = useState(!embedded);
   const [offset, setOffset] = useState(0),
     [tick, setTick] = useState(0),
-    [settingsOpen, setSettingsOpen] = useState(
-      new URLSearchParams(location.search).has("chatgpt"),
-    );
-  const [security, setSecurity] = useState<SecurityInfo | null>(null),
+    [settingsPage, setSettingsPage] = useState<
+      "home" | "account" | "connections" | null
+    >(
+      new URLSearchParams(location.search).has("chatgpt")
+        ? "connections"
+        : null,
+    ),
+    [security, setSecurity] = useState<SecurityInfo | null>(null),
     [recoveryDeferred, setRecoveryDeferred] = useState(false);
   const [securityNotice, setSecurityNotice] = useState("");
   const guide = useOnboarding(tick);
@@ -479,14 +482,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
       setNotice(message(e));
     }
   };
-  const signOut = async () => {
-    try {
-      await api("/api/logout", "POST", {});
-      onLogout();
-    } catch (e) {
-      setError(message(e));
-    }
-  };
   const tones = React.useMemo(
     () => poolTones(data.categories),
     [data.categories],
@@ -593,19 +588,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               ))}
           </nav>
         )}
-        <div className="sidebar-bottom">
-          {!embedded && (
-            <button
-              className="nav-item"
-              onClick={signOut}
-              aria-label="Sign out"
-              title="Sign out"
-            >
-              <LogOut size={16} />
-              <span className="nav-label">Sign out</span>
-            </button>
-          )}
-        </div>
       </aside>
       <main className="workspace">
         <header className="topbar">
@@ -639,7 +621,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 className="icon-button"
                 title="Settings"
                 aria-label="Settings"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => setSettingsPage("home")}
               >
                 <Settings size={18} />
               </button>
@@ -970,7 +952,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 aria-label="Protect your library"
               >
                 <div className="actions">
-                  <button onClick={() => setSettingsOpen(true)}>
+                  <button onClick={() => setSettingsPage("account")}>
                     Set up account recovery
                   </button>
                   <button onClick={() => setRecoveryDeferred(true)}>
@@ -1054,6 +1036,12 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                           </span>
                         )}
                         <span className="tags">
+                          <span
+                            className={`category-tag ${tones.get(item.category.trim().toLowerCase())}`}
+                            title={item.category}
+                          >
+                            {item.category}
+                          </span>
                           {item.sourceUrl && (
                             <span className="host">
                               {safeHost(item.sourceUrl)}
@@ -1065,12 +1053,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                               Deletes {deletionDate(item.deleteAfter)}
                             </span>
                           )}
-                          <span
-                            className={`category-tag ${tones.get(item.category.trim().toLowerCase())}`}
-                            title={item.category}
-                          >
-                            {item.category}
-                          </span>
                           {layout === "standard" &&
                             item.tags
                               .slice(0, 3)
@@ -1205,16 +1187,6 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
           <span>
             <span className="online-dot" />
             Private library
-            {!embedded && (
-              <button
-                className="icon-button mobile-signout"
-                title="Sign out"
-                aria-label="Sign out"
-                onClick={signOut}
-              >
-                <LogOut size={15} />
-              </button>
-            )}
           </span>
         </footer>
       </main>
@@ -1259,13 +1231,13 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
           onChange={refresh}
         />
       )}
-      {settingsOpen && !embedded && (
+      {settingsPage && !embedded && (
         <React.Suspense fallback={<Busy />}>
           <SettingsPanel
-            signOut={signOut}
+            initialPage={settingsPage}
             onGettingStarted={async () => {
               await guide.act("reopen");
-              setSettingsOpen(false);
+              setSettingsPage(null);
               setView("All drops");
               requestAnimationFrame(() => {
                 const details =
@@ -1277,12 +1249,12 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               });
             }}
             onClose={() => {
-              setSettingsOpen(false);
+              setSettingsPage(null);
               loadSecurity();
             }}
             onChanged={refresh}
             onSignedOut={(notice) => {
-              setSettingsOpen(false);
+              setSettingsPage(null);
               onLogout(notice);
             }}
           />

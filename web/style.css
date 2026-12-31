@@ -211,12 +211,6 @@ p {
 .nav-item .trash-nav-icon {
   color: #c43d4b;
 }
-.sidebar-bottom {
-  margin-top: auto;
-  padding-top: 40px;
-  display: grid;
-  gap: 14px;
-}
 .topbar-leading {
   display: flex;
   align-items: center;
@@ -670,9 +664,6 @@ html[data-theme="dark"] .layout-icon .drop-preview {
 .tags > span {
   max-width: 100%;
   overflow-wrap: anywhere;
-}
-.mobile-signout {
-  display: none;
 }
 .category-tag {
   display: inline-flex;
@@ -1291,12 +1282,6 @@ html[data-theme="dark"] .layout-icon .drop-preview {
   }
 }
 @media (max-width: 650px) {
-  .mobile-signout {
-    display: inline-flex;
-    width: 28px;
-    height: 28px;
-    min-height: 28px;
-  }
   .sidebar,
   .embedded .sidebar,
   .sidebar-toggle {

@@ -1,14 +1,64 @@
-import { useState, useEffect, useRef } from "react";
+import { useLayoutEffect, useState, useEffect, useRef } from "react";
 
-import { Sparkles, RotateCcw, Trash2, PlugZap } from "lucide-react";
+import {
+  ChevronRight,
+  CircleHelp,
+  HardDrive,
+  LogOut,
+  Monitor,
+  ShieldCheck,
+  Sparkles,
+  RotateCcw,
+  Trash2,
+  PlugZap,
+} from "lucide-react";
 import { settingsSchema, type LibrarySettings } from "../shared/schema.js";
 import { api } from "./client.js";
 import { PortabilitySettings } from "./portability.js";
 import { SecuritySettings } from "./security.js";
 import { message, bytesLabel, Busy, Alert, Panel } from "./ui.js";
 
+const destinations = {
+  account: {
+    title: "Account & recovery",
+    icon: ShieldCheck,
+    description: "Email, password and recovery",
+  },
+  sessions: {
+    title: "Browser sessions",
+    icon: Monitor,
+    description: "Manage signed-in browsers",
+  },
+  backup: {
+    title: "Backup & storage",
+    icon: HardDrive,
+    description: "Export, restore and storage usage",
+  },
+  connections: {
+    title: "Capture & connections",
+    icon: PlugZap,
+    description: "Apps and mobile sharing",
+  },
+  privacy: {
+    title: "AI & privacy",
+    icon: Sparkles,
+    description: "Drafts and AI search",
+  },
+  help: {
+    title: "Getting started",
+    icon: CircleHelp,
+    description: "Guide, support and privacy",
+  },
+} as const;
+type Destination = keyof typeof destinations;
+const groups = [
+  { label: "Account", pages: ["account", "sessions"] },
+  { label: "Library", pages: ["backup", "connections", "privacy"] },
+  { label: "Help", pages: ["help"] },
+] as const;
+
 export default function SettingsPanel({
-  signOut,
+  initialPage,
   onClose,
   onSignedOut,
   onChanged,
@@ -17,7 +67,7 @@ export default function SettingsPanel({
   onClose: () => void;
   onSignedOut: (notice: string) => void;
   onChanged: () => void;
-  signOut: () => Promise<void>;
+  initialPage: "home" | Destination;
   onGettingStarted: () => Promise<void>;
 }) {
   const [settings, setSettings] = useState<LibrarySettings | null>(null);
@@ -26,7 +76,7 @@ export default function SettingsPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<
-    "portability" | "disconnect" | "security" | null
+    "portability" | "disconnect" | "security" | "logout" | null
   >(null);
   const [chatgptPassword, setChatgptPassword] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
@@ -95,46 +145,104 @@ export default function SettingsPanel({
       setBusy(null);
     }
   };
-  const [section, setSection] = useState(
-    new URLSearchParams(location.search).has("chatgpt")
-      ? "Capture & connections"
-      : "Account & recovery",
-  );
+  const [page, setPage] = useState(initialPage);
+  const body = useRef<HTMLDivElement>(null);
+  const previous = useRef(page);
+  useLayoutEffect(() => {
+    const dialog = body.current?.closest("dialog");
+    if (!dialog || previous.current === page) return;
+    dialog.scrollTop = 0;
+    const target =
+      page === "home" ? `[data-page="${previous.current}"]` : ".panel-back";
+    const button = dialog.querySelector<HTMLButtonElement>(target);
+    button?.focus({ preventScroll: true });
+    if (page === "home") button?.scrollIntoView({ block: "nearest" });
+    previous.current = page;
+  }, [page]);
+  const navigate = (next: Destination | "home") => {
+    if (actionLock.current) return;
+    setNotice("");
+    setError("");
+    setChatgptPassword("");
+    setConfirmDisconnect(false);
+    setPage(next);
+  };
+  const signOut = async () => {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBusy("logout");
+    setError("");
+    try {
+      const result = await api<{ ok: boolean }>("/api/logout", "POST", {});
+      if (result?.ok !== true)
+        throw new Error("Could not confirm sign-out. Please try again.");
+      onSignedOut("");
+    } catch (e) {
+      setError(message(e));
+      actionLock.current = false;
+      setBusy(null);
+    }
+  };
   return (
     <Panel
-      title="Settings"
+      title={page === "home" ? "Settings" : destinations[page].title}
+      back={
+        page === "home"
+          ? undefined
+          : {
+              label: "Back to settings",
+              disabled: !!busy,
+              onClick: () => navigate("home"),
+            }
+      }
       onClose={() => {
         if (!actionLock.current) onClose();
       }}
     >
-      <div className="panel-body settings-body">
+      <div className="panel-body settings-body" ref={body}>
         <Alert text={error} />
-        <div className="settings-nav">
-          <select
-            aria-label="Settings section"
-            value={section}
-            disabled={!!busy}
-            onChange={(e) => {
-              setSection(e.target.value);
-              setNotice("");
-              setError("");
-              e.target.closest(".panel-body")?.scrollTo(0, 0);
-            }}
-          >
-            {[
-              "Account & recovery",
-              "Backup & storage",
-              "Capture & connections",
-              "AI & privacy",
-              "Getting started",
-            ].map((label) => (
-              <option key={label}>{label}</option>
+        {page === "home" && (
+          <nav className="settings-menu" aria-label="Settings sections">
+            {groups.map(({ label, pages }) => (
+              <div key={label}>
+                <h3>{label}</h3>
+                {pages.map((key) => {
+                  const { title, description, icon: Icon } = destinations[key];
+                  return (
+                    <button
+                      key={key}
+                      className="settings-row"
+                      data-page={key}
+                      aria-label={title}
+                      disabled={!!busy}
+                      onClick={() => navigate(key)}
+                    >
+                      <Icon size={19} aria-hidden="true" />
+                      <span>
+                        {title}
+                        <small>{description}</small>
+                      </span>
+                      <ChevronRight size={17} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
             ))}
-          </select>
-          <button disabled={!!busy} onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </div>
+            <button
+              className="settings-row settings-logout"
+              disabled={!!busy}
+              onClick={() => void signOut()}
+            >
+              {busy === "logout" ? (
+                <Busy />
+              ) : (
+                <LogOut size={18} aria-hidden="true" />
+              )}
+              {busy === "logout" ? "Signing out…" : "Sign out"}
+              <small>This browser only</small>
+            </button>
+          </nav>
+        )}
         {notice && (
           <p className="settings-notice" role="status">
             {notice}
@@ -158,8 +266,7 @@ export default function SettingsPanel({
             Loading settings
           </div>
         )}
-        <div className="settings-group" hidden={section !== "Backup & storage"}>
-          {" "}
+        <div className="settings-group" hidden={page !== "backup"}>
           <PortabilitySettings
             disabled={busy !== null}
             onBusyChange={(active) => {
@@ -250,11 +357,7 @@ export default function SettingsPanel({
             </p>
           </section>
         </div>
-        <div
-          className="settings-group"
-          hidden={section !== "Capture & connections"}
-        >
-          {" "}
+        <div className="settings-group" hidden={page !== "connections"}>
           <section
             className="settings-section"
             aria-labelledby="settings-connections"
@@ -466,12 +569,11 @@ export default function SettingsPanel({
             </nav>
           </section>
         </div>
-        <div className="settings-group" hidden={section !== "AI & privacy"}>
-          {" "}
+        <div className="settings-group" hidden={page !== "privacy"}>
           <section className="settings-section" aria-labelledby="settings-ai">
             <h3 id="settings-ai">
               <Sparkles size={17} />
-              AI &amp; privacy
+              AI search
             </h3>
             <dl className="settings-facts">
               <div>
@@ -519,13 +621,12 @@ export default function SettingsPanel({
             </p>
           </section>
         </div>
-        <div className="settings-group" hidden={section !== "Getting started"}>
-          {" "}
+        <div className="settings-group" hidden={page !== "help"}>
           <section
             className="settings-section"
             aria-labelledby="settings-getting-started"
           >
-            <h3 id="settings-getting-started">Getting started</h3>
+            <h3 id="settings-getting-started">Library guide</h3>
             <p>
               Save a drop, connect a capture method, and find something in your
               library.
@@ -546,14 +647,10 @@ export default function SettingsPanel({
             <a href="/privacy">Privacy</a>
           </nav>
         </div>
-        <div
-          className="settings-group"
-          hidden={section !== "Account & recovery"}
-        >
-          <button onClick={() => setSection("Backup & storage")}>
-            Back up my library
-          </button>{" "}
+        {(page === "account" || page === "sessions") && (
           <SecuritySettings
+            key={page}
+            sessionsOnly={page === "sessions"}
             disabled={busy !== null}
             beginAction={() => {
               if (actionLock.current) return false;
@@ -569,7 +666,7 @@ export default function SettingsPanel({
             }}
             onSignedOut={onSignedOut}
           />
-        </div>{" "}
+        )}
       </div>
     </Panel>
   );

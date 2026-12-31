@@ -1,6 +1,13 @@
 import React, { useLayoutEffect, useRef, useId } from "react";
 import brandIcon from "./favicon.svg";
-import { Bookmark, Inbox, LoaderCircle, Trash2, X } from "lucide-react";
+import {
+  ArrowLeft,
+  Bookmark,
+  Inbox,
+  LoaderCircle,
+  Trash2,
+  X,
+} from "lucide-react";
 import { sharedCaptureSchema, type SharedCapture } from "../shared/capture.js";
 
 const message = (error: unknown) =>
@@ -119,7 +126,9 @@ function Panel({
   onClose,
   children,
   onPaste,
+  back,
 }: {
+  back?: { label: string; disabled: boolean; onClick: () => void };
   title: string;
   onClose: () => void;
   children: React.ReactNode;
@@ -161,6 +170,17 @@ function Panel({
       aria-label={title}
     >
       <div className="panel-header">
+        {back && (
+          <button
+            type="button"
+            className="icon-button panel-back"
+            aria-label={back.label}
+            disabled={back.disabled}
+            onClick={back.onClick}
+          >
+            <ArrowLeft size={19} />
+          </button>
+        )}
         <span>{title}</span>
         <button
           className="icon-button"

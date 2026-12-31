@@ -1,11 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  KeyRound,
-  LoaderCircle,
-  LogOut,
-  Monitor,
-  ShieldCheck,
-} from "lucide-react";
+import { KeyRound, LoaderCircle, LogOut, Monitor } from "lucide-react";
 import {
   recoveryCodeSchema,
   securityInfoSchema,
@@ -145,9 +139,7 @@ const actionTitle = (action: SecurityAction) => {
   if (action.kind === "recovery") return "Generate recovery code";
   if (action.kind === "logout-all") return "Sign out everywhere";
   if (action.kind === "delete-account") return "Permanently delete account";
-  return action.session.current
-    ? "Sign out this browser"
-    : "Revoke browser session";
+  return "Revoke browser session";
 };
 
 function SecurityActionForm({
@@ -176,9 +168,7 @@ function SecurityActionForm({
     "delete-account":
       "Permanently deletes your account, every drop, original file, and app connection. There is no Trash or recovery period. Download your library export first if you want a copy. Existing backups may retain data until they expire. Type DELETE below to confirm.",
     session:
-      action.kind === "session" && action.session.current
-        ? "This signs out the browser you are using. Other browser sessions and connected apps remain signed in."
-        : "This signs out the selected browser session. Other browser sessions and connected apps remain signed in.",
+      "This signs out the selected browser. Other browsers and connected apps stay signed in.",
   };
   return (
     <form
@@ -270,12 +260,14 @@ function SecurityActionForm({
 }
 
 export function SecuritySettings({
+  sessionsOnly,
   disabled,
   beginAction,
   endAction,
   onSignedOut,
 }: {
   disabled: boolean;
+  sessionsOnly: boolean;
   beginAction: () => boolean;
   endAction: () => void;
   onSignedOut: (notice: string) => void;
@@ -404,9 +396,13 @@ export function SecuritySettings({
       className="settings-section security-settings"
       aria-labelledby="settings-security"
     >
-      <h3 id="settings-security" tabIndex={-1} ref={heading}>
-        <ShieldCheck size={17} />
-        Account security
+      <h3
+        id="settings-security"
+        tabIndex={-1}
+        ref={heading}
+        className="sr-only"
+      >
+        {sessionsOnly ? "Browser sessions" : "Account security"}
       </h3>
       <ErrorMessage text={loadError} />
       {loadError && (
@@ -431,16 +427,16 @@ export function SecuritySettings({
           {notice}
         </p>
       )}
-      {info && (
-        <>
+      {info && !sessionsOnly && (
+        <div hidden={!!action}>
           <div className="security-group">
-            <h4>Verified email</h4>
+            <h4>Email</h4>
             {info.email ? (
               <p>{info.email} · Verified for sign-in and password recovery.</p>
             ) : info.emailAuthEnabled ? (
               <EmailAuthForm
                 mode="link"
-                disabled={disabled || Boolean(action) || Boolean(recoveryCode)}
+                disabled={disabled || Boolean(recoveryCode)}
                 onComplete={() => {
                   setNotice(
                     "Email verified. Your library and connected apps are unchanged.",
@@ -449,10 +445,7 @@ export function SecuritySettings({
                 }}
               />
             ) : (
-              <p>
-                Email verification is not available yet. Your existing sign-in
-                and recovery code still work.
-              </p>
+              <p>Email verification is unavailable on this installation.</p>
             )}
           </div>
           <div className="security-group">
@@ -460,9 +453,8 @@ export function SecuritySettings({
               <KeyRound size={15} />
               Password
             </h4>
-            <p>Use a unique password for your private library.</p>
             <button
-              disabled={disabled || Boolean(action) || Boolean(recoveryCode)}
+              disabled={disabled || Boolean(recoveryCode)}
               onClick={(event) =>
                 openAction({ kind: "password" }, event.currentTarget)
               }
@@ -475,15 +467,10 @@ export function SecuritySettings({
             <p>
               {info.recoveryEnabled
                 ? "A recovery code is ready to use once."
-                : "No recovery code is configured. Save one now so you can reset a forgotten password."}
+                : "Create a single-use code to reset your password if you lose access."}
               {info.recoveryEnabled && info.recoveryCreatedAt
                 ? ` Created ${timestamp(info.recoveryCreatedAt)}.`
                 : ""}
-            </p>
-            <p>
-              Keep it outside Drop It, such as in a password manager or a safe
-              offline copy. It works as a backup if you cannot access your
-              email.
             </p>
             {recoveryCode ? (
               <div
@@ -495,8 +482,8 @@ export function SecuritySettings({
               >
                 <h4>Save this code now</h4>
                 <p>
-                  This is the only time the full code is shown. Your previous
-                  code no longer works.
+                  Keep a copy outside Drop It. This is the only time the full
+                  code is shown. Your previous code no longer works.
                 </p>
                 <code className="recovery-code">{recoveryCode}</code>
                 <button
@@ -516,7 +503,7 @@ export function SecuritySettings({
             ) : (
               <button
                 ref={recoveryTrigger}
-                disabled={disabled || Boolean(action)}
+                disabled={disabled}
                 onClick={(event) =>
                   openAction({ kind: "recovery" }, event.currentTarget)
                 }
@@ -528,89 +515,87 @@ export function SecuritySettings({
             )}
           </div>
           <div className="security-group">
-            <h4>
-              <Monitor size={15} />
-              Browser sessions
-            </h4>
+            <h4>Account deletion</h4>
             <p>
-              Review signed-in browsers. Revoking a browser session does not
-              disconnect apps.
+              Permanently remove your account and library. Export anything you
+              want to keep first.
             </p>
-            <ul className="security-sessions">
-              {info.sessions.map((session) => (
-                <li key={session.id}>
-                  <div>
-                    <strong>{session.label}</strong>
-                    {session.current && (
-                      <span className="current-session">This browser</span>
-                    )}
-                  </div>
-                  <span>Signed in {timestamp(session.createdAt)}</span>
-                  <span>
-                    Last active {timestamp(session.lastSeenAt)} · Expires{" "}
-                    {timestamp(session.expiresAt)}
-                  </span>
+            <button
+              disabled={disabled || Boolean(recoveryCode)}
+              onClick={(event) =>
+                openAction({ kind: "delete-account" }, event.currentTarget)
+              }
+            >
+              Delete my account…
+            </button>
+          </div>
+        </div>
+      )}
+      {info && sessionsOnly && (
+        <div className="security-group" hidden={!!action}>
+          <h4>
+            <Monitor size={15} />
+            Signed-in browsers
+          </h4>
+          <p>Revoking a session leaves other browsers and apps connected.</p>
+          <ul className="security-sessions">
+            {info.sessions.map((session) => (
+              <li key={session.id}>
+                <div>
+                  <strong>{session.label}</strong>
+                  {session.current && (
+                    <span className="current-session">This browser</span>
+                  )}
+                </div>
+                <span>Signed in {timestamp(session.createdAt)}</span>
+                <span>
+                  Last active {timestamp(session.lastSeenAt)} · Expires{" "}
+                  {timestamp(session.expiresAt)}
+                </span>
+                {!session.current && (
                   <button
-                    disabled={
-                      disabled || Boolean(action) || Boolean(recoveryCode)
-                    }
+                    disabled={disabled}
                     onClick={(event) =>
                       openAction(
                         { kind: "session", session },
                         event.currentTarget,
                       )
                     }
-                    aria-label={`${session.current ? "Sign out this browser" : "Revoke session"}: ${session.label}`}
+                    aria-label={`Revoke session for ${session.label}, signed in ${timestamp(session.createdAt)}`}
                   >
-                    {session.current
-                      ? "Sign out this browser"
-                      : "Revoke session"}
+                    Revoke session
                   </button>
-                </li>
-              ))}
-            </ul>
-            {!info.sessions.length && (
-              <p>No active browser sessions were returned.</p>
-            )}
-            <button
-              disabled={disabled || Boolean(action) || Boolean(recoveryCode)}
-              onClick={(event) =>
-                openAction({ kind: "logout-all" }, event.currentTarget)
-              }
-            >
-              <LogOut size={15} />
-              Sign out everywhere
-            </button>
-            <p className="field-note">
-              Signs out all browsers, including this one, and disconnects every
-              app.
-            </p>
-          </div>
-          <div className="security-group">
-            <h4>Delete account</h4>
-            <p>
-              Permanently remove your account and library. Export anything you
-              want to keep first.
-            </p>
-            <button
-              disabled={disabled || Boolean(action) || Boolean(recoveryCode)}
-              onClick={(event) =>
-                openAction({ kind: "delete-account" }, event.currentTarget)
-              }
-            >
-              Delete my account
-            </button>
-          </div>
-          {action && (
-            <SecurityActionForm
-              key={action.kind === "session" ? action.session.id : action.kind}
-              action={action}
-              disabled={disabled}
-              onCancel={closeAction}
-              onSubmit={submit}
-            />
+                )}
+              </li>
+            ))}
+          </ul>
+          {!info.sessions.length && (
+            <p>No active browser sessions were returned.</p>
           )}
-        </>
+          <button
+            aria-describedby="logout-all-note"
+            disabled={disabled}
+            onClick={(event) =>
+              openAction({ kind: "logout-all" }, event.currentTarget)
+            }
+          >
+            <LogOut size={15} />
+            Sign out everywhere
+          </button>
+          <p className="field-note" id="logout-all-note">
+            Signs out all browsers, including this one, and disconnects every
+            app.
+          </p>
+        </div>
+      )}
+      {action && (
+        <SecurityActionForm
+          key={action.kind === "session" ? action.session.id : action.kind}
+          action={action}
+          disabled={disabled}
+          onCancel={closeAction}
+          onSubmit={submit}
+        />
       )}
     </section>
   );
