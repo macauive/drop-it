@@ -23,6 +23,7 @@ import {
   ChevronDown,
   Plus,
   Search,
+  SlidersHorizontal,
   X,
   FolderOpen,
   Settings,
@@ -93,6 +94,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
   const [layout, setLayout] = useState(readLayout);
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(readSidebarCollapsed);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [query, setQuery] = useState(""),
     [view, setView] = useState<(typeof views)[number]>(() =>
@@ -687,49 +689,67 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               refresh();
             }}
           >
-            <label className="search">
-              <Search size={18} />
-              <input
-                aria-label="Search your library"
-                placeholder="What do you want to find?"
-                title="Search your saved text. AI search is optional in Settings."
-                value={searchDraft}
-                maxLength={300}
-                onChange={(e) => {
-                  setSearchDraft(e.target.value);
-                }}
-              />
-              {query &&
-              searchDraft.trim() === query &&
-              modeDraft === requestedSearchMode &&
-              tagDraft.trim() === tag &&
-              poolDraft === null ? (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Clear search"
-                  title="Clear search"
-                  onClick={() => {
-                    setQuery("");
-                    setSearchDraft("");
-                    setOffset(0);
-                    setHasRequestedSearch(true);
+            <div className="search-controls">
+              <label className="search">
+                <Search size={18} />
+                <input
+                  aria-label="Search your library"
+                  placeholder="Search drops"
+                  title="Search your saved text. AI search is optional in Settings."
+                  value={searchDraft}
+                  maxLength={300}
+                  onChange={(e) => {
+                    setSearchDraft(e.target.value);
                   }}
-                >
-                  <X size={15} />
-                </button>
-              ) : (
-                <button
-                  className="icon-button"
-                  type="submit"
-                  aria-label="Run search"
-                  title="Search"
-                  disabled={loading}
-                >
-                  <ArrowRight size={17} />
-                </button>
-              )}
-            </label>
+                />
+                {query &&
+                searchDraft.trim() === query &&
+                modeDraft === requestedSearchMode &&
+                tagDraft.trim() === tag &&
+                poolDraft === null ? (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Clear search"
+                    title="Clear search"
+                    onClick={() => {
+                      setQuery("");
+                      setSearchDraft("");
+                      setOffset(0);
+                      setHasRequestedSearch(true);
+                    }}
+                  >
+                    <X size={15} />
+                  </button>
+                ) : (
+                  <button
+                    className="icon-button"
+                    type="submit"
+                    aria-label="Run search"
+                    title="Search"
+                    disabled={loading}
+                  >
+                    <ArrowRight size={17} />
+                  </button>
+                )}
+              </label>
+              <button
+                type="button"
+                className="filter-toggle"
+                aria-expanded={filtersOpen}
+                aria-controls="search-options"
+                aria-label="Filters"
+                title={
+                  data.aiAvailable && data.aiSearchEnabled
+                    ? "Filters and search mode"
+                    : "Filters"
+                }
+                onClick={() => setFiltersOpen((open) => !open)}
+              >
+                <SlidersHorizontal size={18} aria-hidden="true" />
+                <span>Filters</span>
+              </button>
+            </div>
             <label className="select-wrap">
               <select
                 aria-label="Pool"
@@ -799,11 +819,11 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
               ))}
             </div>
           )}
-          <details className="search-options">
-            <summary>
-              Filters
-              {data.aiAvailable && data.aiSearchEnabled ? " & search mode" : ""}
-            </summary>
+          <div
+            id="search-options"
+            className="search-options"
+            hidden={!filtersOpen}
+          >
             {data.aiAvailable && data.aiSearchEnabled && (
               <label>
                 Search mode
@@ -873,7 +893,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             <button type="button" onClick={clearFilters}>
               Clear filters
             </button>
-          </details>
+          </div>
           {!embedded &&
             view !== "Trash" &&
             guide.state &&
@@ -925,7 +945,9 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             {loading && known ? (
               " Updating…"
             ) : known ? (
-              <span className="sr-only">{data.total} results</span>
+              <span className="sr-only">
+                {data.total} {data.total === 1 ? "result" : "results"}
+              </span>
             ) : null}
           </div>
           <Alert text={embedded ? hostState.error || error : error} />

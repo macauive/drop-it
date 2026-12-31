@@ -68,7 +68,38 @@
 .filters {
   margin-bottom: 12px;
 }
+.search-controls {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: inherit;
+}
+.filters .filter-toggle {
+  flex: none;
+  font-size: 14px;
+  border-color: var(--line);
+}
+.filters .filter-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+@media (max-width: 650px) {
+  .filters .search-controls {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 710px) {
+  .filters .filter-toggle {
+    width: 46px;
+    padding: 0;
+  }
+  .filter-toggle span {
+    display: none;
+  }
+}
 .filters .search,
+.filters .filter-toggle,
 .select-wrap select,
 .layout-switcher,
 button.primary,
@@ -86,7 +117,6 @@ button.primary,
 .search-options {
   margin: 8px 0 14px;
 }
-.search-options > summary,
 .guide-compact > summary,
 .panel summary {
   cursor: pointer;
@@ -96,6 +126,16 @@ button.primary,
 }
 .search-options label {
   margin-block: 10px;
+  min-width: 0;
+}
+@media (max-width: 399px) {
+  .search-options .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .search-options .form-grid label {
+    margin: 0;
+  }
 }
 .search-options button {
   margin-right: 8px;

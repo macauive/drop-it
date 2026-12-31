@@ -1320,10 +1320,6 @@ html[data-theme="dark"] .layout-icon .drop-preview {
     flex-wrap: wrap;
     gap: 9px;
   }
-  .search {
-    flex-basis: 100%;
-    height: 42px;
-  }
   .select-wrap {
     width: calc(50% - 5px);
   }
@@ -1578,14 +1574,6 @@ html[data-theme="dark"] .getting-started {
     font-size: 20px;
   }
 }
-.search-options {
-  margin: 12px 0 22px;
-}
-.search-options summary {
-  cursor: pointer;
-  color: #486279;
-  padding: 8px 0;
-}
 .search-options .form-grid {
   margin: 12px 0;
 }
@@ -1739,7 +1727,6 @@ html[data-theme="dark"] .detail-title {
 }
 html[data-theme="dark"] .breadcrumb strong,
 html[data-theme="dark"] .match-evidence,
-html[data-theme="dark"] .search-options summary,
 html[data-theme="dark"] .settings-section h3 svg,
 html[data-theme="dark"] .upload-area > span:not(.field-note) {
   color: var(--muted);
@@ -1868,7 +1855,7 @@ html[data-theme="dark"] .notice {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space);
-  margin: -10px 0 12px;
+  margin: 0 0 12px;
   color: var(--muted);
   font-size: 12px;
 }

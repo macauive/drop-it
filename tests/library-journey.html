@@ -27,6 +27,31 @@
       () => find('[aria-label="New drop"]'),
       "library startup",
     );
+    const filters = find('button[aria-controls="search-options"]');
+    const options = find("#search-options");
+    const searchBox = find(".search").getBoundingClientRect();
+    const toggleBox = filters.getBoundingClientRect();
+    if (
+      !options.hidden ||
+      toggleBox.left < searchBox.right ||
+      Math.abs(toggleBox.top - searchBox.top) > 1 ||
+      toggleBox.right > window.innerWidth
+    )
+      throw new Error("inline filters");
+    filters.click();
+    await until(
+      () =>
+        filters.getAttribute("aria-expanded") === "true" &&
+        options.getBoundingClientRect().height > 0,
+      "open filters",
+    );
+    if (document.documentElement.scrollWidth > innerWidth)
+      throw new Error("filter width");
+    filters.click();
+    await until(
+      () => options.hidden && filters.getAttribute("aria-expanded") === "false",
+      "close filters",
+    );
     const settings = find('button[aria-label="Settings"]');
     settings.click();
     await until(() => find('[data-page="sessions"]'), "settings menu");
