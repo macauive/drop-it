@@ -89,6 +89,9 @@ export function createMcpServer(
     // Upload and identity operations supply data for later actions; opening a
     // library for either would replace the useful context with unrelated UI.
     const renders = name !== "upload_source" && name !== "get_profile";
+    // One descriptor covers all modes. AI searches can persist embeddings
+    // and advance another indexing batch on retry, even with read scope.
+    const canIndex = name === "search_drops";
     const outputSchema = mcpOutputSchemas[name];
     server.registerTool(
       name,
@@ -100,7 +103,7 @@ export function createMcpServer(
         inputSchema: schema,
         outputSchema,
         annotations: {
-          readOnlyHint: !write || name === "draft_drop",
+          readOnlyHint: (!write && !canIndex) || name === "draft_drop",
           destructiveHint: destructive,
           // AI tools call an external provider; uploads retrieve user-selected
           // files from ChatGPT's independently operated file service. These
@@ -110,7 +113,8 @@ export function createMcpServer(
             "search_drops",
             "upload_source",
           ].includes(name),
-          idempotentHint: !["upload_source", "draft_drop"].includes(name),
+          idempotentHint:
+            !canIndex && !["upload_source", "draft_drop"].includes(name),
         },
         _meta: {
           ...(renders ? { ui: { resourceUri: uri } } : {}),
@@ -185,7 +189,7 @@ export function createMcpServer(
   tool(
     "search_drops",
     "Search Drop It",
-    "Find drops. Lists have previews and up to 100 frequent pools. Open a drop for complete fields. For AI pagination pass the previous ranking with offset. If results change restart at zero. view defaults to All drops (excluding Trash); Saved means bookmarked drops, Trash means drops awaiting deletion. When the account has enabled AI search, hybrid search adds meaning-based matches; text is processed by OpenAI and vectors are cached privately. Without that permission, or if AI is unavailable, search returns keyword results with a searchNotice. Keyword matches rank first. searchIndex reports indexing coverage; when pending is nonzero, semantic results are incomplete and a background job continues the selected filters. Do not interpret missing semantic matches as absence from the library while indexing is pending. Search again for updated results. Use mode=keyword for literal matching without external AI. Filters apply in all modes. Only returned items establish what is in the library.",
+    "Find drops in the connected library. Use mode=keyword for literal matching without external AI or indexing. With AI search enabled, hybrid (default) and semantic queries can send the query and excerpts from all drops in the filtered view to OpenAI, store private embeddings and queue background indexing. Repeated searches can advance indexing. Search never edits saved drops. Hybrid ranks keyword matches first and falls back to keyword results with a searchNotice when AI is unavailable or disabled. If searchIndex.pending is positive, semantic matches are incomplete. Search again before concluding a drop is absent. For AI pagination pass the previous ranking with offset. If results change restart at zero. The default All drops view excludes Trash. Saved means bookmarked drops. Trash contains drops awaiting deletion. Filters apply in all modes. Lists include previews and up to 100 frequent pools. Open a drop for complete fields. Only returned items establish what is in the library.",
     searchSchema,
     false,
     false,

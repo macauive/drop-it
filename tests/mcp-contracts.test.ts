@@ -154,6 +154,53 @@ test("all nine MCP tools publish success schemas and only useful results attach 
   }
 });
 
+test("search advertises indexing work while retaining library:read access", async () => {
+  const { client, close } = await connect(fixture(), ["library:read"]);
+  try {
+    const { tools } = await client.listTools();
+    const search = tools.find((tool) => tool.name === "search_drops");
+    assert.ok(search);
+    assert.deepEqual(search.annotations, {
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: true,
+      idempotentHint: false,
+    });
+    assert.deepEqual(search._meta?.securitySchemes, [
+      { type: "oauth2", scopes: ["library:read"] },
+    ]);
+    assert.match(search.description ?? "", /queue background indexing/i);
+    for (const mode of ["keyword", "hybrid", "semantic"]) {
+      const result = await client.callTool({
+        name: "search_drops",
+        arguments: { query: "sample", mode },
+      });
+      assert.notEqual(result.isError, true, mode);
+      const page = mcpOutputSchemas.search_drops.parse(result.structuredContent);
+      assert.equal(page.total, 1);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("search cannot start indexing without library:read access", async (t) => {
+  const lib = fixture();
+  const search = t.mock.method(lib, "search");
+  const { client, close } = await connect(lib, ["library:write"]);
+  try {
+    const result = await client.callTool({
+      name: "search_drops",
+      arguments: { query: "sample", mode: "hybrid" },
+    });
+    assert.equal(result.isError, true);
+    assert.ok(result._meta?.["mcp/www_authenticate"]);
+    assert.equal(search.mock.callCount(), 0);
+  } finally {
+    await close();
+  }
+});
+
 test("successful tool results validate, serialize DB timestamps and keep source bytes out of model context", async (t) => {
   const { client, close } = await connect();
   t.mock.method(
