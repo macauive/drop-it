@@ -7,6 +7,9 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { detailResultSchema } from "../shared/mcp-results.js";
+import { responseError } from "../web/embedded.js";
 import { openDatabase, migrate, type Database } from "../server/db.js";
 import { Library } from "../server/library.js";
 import { createMcpServer } from "../server/mcp.js";
@@ -252,6 +255,82 @@ async function mcpClient(
     },
   };
 }
+
+test("empty edits preserve the full drop and still enforce owner, revision and Trash checks", async () => {
+  const saved = await library.save(owner, input("Empty edit"));
+  const args = { id: saved.item.id, revision: saved.item.revision };
+  const before = await library.get(owner, args.id);
+  const { client, close } = await mcpClient(["library:read", "library:write"]);
+  try {
+    await client.listTools();
+    const result = await client.callTool({ name: "update_drop", arguments: args });
+    assert.notEqual(result.isError, true);
+    const detail = detailResultSchema.parse(result.structuredContent);
+    assert.equal(detail.item.revision, args.revision);
+    assert.deepEqual(await library.get(owner, args.id), before);
+    await assert.rejects(library.update(other, args), code("NOT_FOUND"));
+    const edited = await library.update(owner, { ...args, notes: "Real edit" });
+    assert.equal(edited.item.revision, args.revision + 1);
+    await assert.rejects(library.update(owner, args), code("CONFLICT"));
+    await library.delete(owner, { ...args, revision: edited.item.revision });
+    await assert.rejects(
+      library.update(owner, { ...args, revision: edited.item.revision + 1 }),
+      code("IN_TRASH"),
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("discovered MCP tools preserve structured edit and restore errors through the widget", async () => {
+  const { item, source } = await library.save(owner, input("MCP recovery"));
+  const { id } = item;
+  const { client, close } = await mcpClient(["library:read", "library:write"]);
+  const checkError = async (
+    name: string,
+    args: Record<string, unknown>,
+    expected: string,
+  ) => {
+    const result = CallToolResultSchema.parse(
+      await client.callTool({ name, arguments: args }),
+    );
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent?.code, expected);
+    const error = responseError(result);
+    assert.equal(error.code, expected);
+    assert.equal(error.message, result.structuredContent?.error);
+  };
+  try {
+    // The SDK activates client-side output validation only after discovery.
+    await client.listTools();
+    const edit = { id, revision: item.revision, isSaved: true };
+    const updated = await client.callTool({ name: "update_drop", arguments: edit });
+    assert.equal(detailResultSchema.parse(updated.structuredContent).item.isSaved, true);
+    await checkError("update_drop", edit, "CONFLICT");
+    await checkError("update_drop", { ...edit, isSaved: false }, "CONFLICT");
+    await library.delete(owner, { id, revision: 2 });
+    const restore = { id, revision: 3 };
+    await checkError("update_drop", { ...restore, notes: "Ignored" }, "IN_TRASH");
+    await checkError("restore_drop", { id, revision: 2 }, "CONFLICT");
+    const result = await client.callTool({ name: "restore_drop", arguments: restore });
+    const restored = detailResultSchema.parse(result.structuredContent);
+    assert.equal(restored.item.revision, 4);
+    assert.equal(restored.item.trashedAt, null);
+    assert.equal(restored.item.isSaved, true);
+    assert.equal(restored.item.notes, item.notes);
+    assert.equal(restored.source.id, source.id);
+    await checkError("restore_drop", restore, "CONFLICT");
+    await library.delete(owner, { id, revision: 4 });
+    await db.query(
+      "UPDATE items SET trashed_at=now()-interval '8 days' WHERE owner=$1 AND id=$2",
+      [owner, id],
+    );
+    await checkError("restore_drop", { id, revision: 5 }, "NOT_FOUND");
+    await checkError("get_drop", { id }, "NOT_FOUND");
+  } finally {
+    await close();
+  }
+});
 
 test("write-only MCP tokens cannot retrieve existing content through save, edit, restore or AI draft", async () => {
   const marker = `Scope protected ${randomUUID()}`;

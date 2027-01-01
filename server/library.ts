@@ -1071,14 +1071,25 @@ export class Library {
         );
         return this.get(owner, data.id, tx);
       }
-      const { item } = await this.get(owner, data.id, tx);
-      const previousUsage = await this.capacityUsage(owner, tx);
+      const current = await this.get(owner, data.id, tx);
+      const { item } = current;
       if (item.trashedAt)
         throw new AppError(
           409,
           "IN_TRASH",
           "Restore this drop before editing it.",
         );
+      // An ID and revision alone do not constitute an edit.
+      if (Object.keys(data).length === 2) {
+        if (item.revision !== data.revision)
+          throw new AppError(
+            409,
+            "CONFLICT",
+            "This item changed elsewhere. Reopen it before editing.",
+          );
+        return current;
+      }
+      const previousUsage = await this.capacityUsage(owner, tx);
       const merged = { ...item, ...data };
       const { rows } = await tx.query(
         "UPDATE items SET title=$1,summary=$2,category=$3,tags=$4,notes=$5,is_saved=$6,revision=revision+1,updated_at=now(),reviewed_transcription=$10,transcription_updated_at=CASE WHEN $10::text IS NULL THEN NULL WHEN $11 THEN clock_timestamp() ELSE transcription_updated_at END WHERE owner=$7 AND id=$8 AND revision=$9 RETURNING id",

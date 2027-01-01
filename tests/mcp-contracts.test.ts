@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../server/mcp.js";
@@ -132,14 +133,17 @@ test("MCP rejects oversized arrays and object members before schema validation o
   } finally { await close(); }
 });
 
-test("all nine MCP tools publish success schemas and only useful results attach widgets", async () => {
+test("all nine MCP tools publish strict success and error alternatives and only useful results attach widgets", async () => {
   const { client, close } = await connect();
   try {
     const { tools } = await client.listTools();
     assert.equal(tools.length, 9);
     for (const tool of tools) {
-      assert.equal(tool.outputSchema?.type, "object", tool.name);
-      assert.equal(tool.outputSchema?.additionalProperties, false, tool.name);
+      const success = mcpOutputSchemas[tool.name as keyof typeof mcpOutputSchemas];
+      const expected = z.toJSONSchema(z.union([success, mcpErrorSchema]), {
+        target: "draft-7",
+      });
+      assert.deepEqual(tool.outputSchema, { type: "object", ...expected }, tool.name);
       assert.equal(
         Boolean(tool._meta?.ui),
         !["upload_source", "get_profile"].includes(tool.name),
@@ -148,7 +152,6 @@ test("all nine MCP tools publish success schemas and only useful results attach 
     }
     const profile = tools.find((tool) => tool.name === "get_profile")!;
     assert.equal(profile._meta?.["openai/profile"], true);
-    assert.deepEqual(profile.outputSchema?.required, ["id"]);
   } finally {
     await close();
   }
@@ -212,6 +215,7 @@ test("successful tool results validate, serialize DB timestamps and keep source 
       }),
   );
   try {
+    await client.listTools();
     const calls = [
       {
         name: "search_drops",
@@ -309,6 +313,7 @@ test("MCP output validation rejects unexpected database fields without leaking t
   });
   const { client, close } = await connect(lib);
   try {
+    await client.listTools();
     const result = await client.callTool({
       name: "get_drop",
       arguments: { id },
@@ -342,6 +347,7 @@ test("MCP errors preserve only safe duplicate details and scope failures never c
   };
   const full = await connect(lib);
   try {
+    await full.client.listTools();
     const result = await full.client.callTool({
       name: "save_drop",
       arguments: {

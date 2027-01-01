@@ -19,6 +19,26 @@ import {
   type McpToolName,
 } from "../shared/mcp-results.js";
 
+// The SDK only advertises Zod objects, but clients validate structuredContent
+// even on isError responses. Put the two closed shapes under an object root
+// without also requiring the success fields on errors. Build this once.
+const advertisedOutputs = Object.fromEntries(
+  Object.entries(mcpOutputSchemas).map(([name, success]) => {
+    const alternatives = z.toJSONSchema(z.union([success, mcpErrorSchema]), {
+      target: "draft-7",
+    });
+    return [
+      name,
+      success.meta({
+        properties: undefined,
+        required: undefined,
+        additionalProperties: undefined,
+        ...alternatives,
+      }),
+    ];
+  }),
+);
+
 export function createMcpServer(
   library: Library,
   config: Config,
@@ -92,7 +112,7 @@ export function createMcpServer(
     // One descriptor covers all modes. AI searches can persist embeddings
     // and advance another indexing batch on retry, even with read scope.
     const canIndex = name === "search_drops";
-    const outputSchema = mcpOutputSchemas[name];
+    const successSchema = mcpOutputSchemas[name];
     server.registerTool(
       name,
       {
@@ -101,7 +121,7 @@ export function createMcpServer(
           ? `${description} Requires both read and write access.`
           : description,
         inputSchema: schema,
-        outputSchema,
+        outputSchema: advertisedOutputs[name],
         annotations: {
           readOnlyHint: (!write && !canIndex) || name === "draft_drop",
           destructiveHint: destructive,
@@ -143,7 +163,7 @@ export function createMcpServer(
           // SQL timestamp values can be Date instances in either adapter.
           // Normalize once to the actual JSON representation before validating.
           const { _meta, ...body } = JSON.parse(JSON.stringify(result));
-          const parsed = outputSchema.safeParse(body);
+          const parsed = successSchema.safeParse(body);
           if (!parsed.success)
             throw new AppError(
               500,
