@@ -246,7 +246,7 @@ function Detail({
   };
   return (
     <Panel
-      title="Drop"
+      title={embedded && reviewing ? "Compare changes" : "Drop"}
       onClose={() => {
         if (!actionLock.current) guard(onClose);
       }}
@@ -263,10 +263,11 @@ function Detail({
                   className="conflict-review"
                   aria-label="Compare changes"
                 >
-                  <h3>Compare changes</h3>
+                  {!embedded && <h3>Compare changes</h3>}
                   <p role="alert">
-                    This drop changed elsewhere. Choose which version to keep
-                    for each field before saving.
+                    {embedded
+                      ? "This drop changed. Choose what to keep."
+                      : "This drop changed elsewhere. Choose which version to keep for each field before saving."}
                   </p>
                   {pending.map((field) => (
                     <div
