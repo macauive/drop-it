@@ -368,13 +368,23 @@ export class EmbeddedController {
   ): Promise<T> => {
     await this.connect();
     const entry = this.active!;
-    let result: ToolResponse;
+    let result: ToolResponse | undefined;
     try {
       result = (await entry.bridge.callServerTool(
         { name, arguments: args },
         { timeout: 90000 },
       )) as ToolResponse;
     } catch {
+      // The host can reject a call instead of returning a structured error.
+      // Do not expose the transport error or assume the write failed.
+      result = undefined;
+    }
+    if (!result) {
+      if (name === "update_drop" || name === "restore_drop")
+        throw new ClientError(
+          "Could not confirm the change. Check the latest version before trying again.",
+          "WRITE_RESULT_UNKNOWN",
+        );
       throw new ClientError(
         "No result was received. Check your library before retrying this action.",
         "CONNECTION_FAILED",

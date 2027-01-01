@@ -17,12 +17,12 @@ import {
   Trash2,
   Pencil,
 } from "lucide-react";
-import { client, ClientError, embedded } from "./client.js";
+import { client, embedded, type Detail as DropDetail } from "./client.js";
 import {
   draftFrom,
   fieldLabels,
   mergeDraft,
-  shouldRecheck,
+  readAfterFailure,
   type Draft,
   type EditField,
 } from "./conflicts.js";
@@ -52,7 +52,7 @@ function Detail({
   onClose: () => void;
   dirtyRef: React.MutableRefObject<boolean>;
   onChange: () => void;
-  onRestore: (item: { id: string; revision: number }) => Promise<void>;
+  onRestore: (item: { id: string; revision: number }) => Promise<DropDetail>;
   onTrashed: (id: string, revision: number) => void;
   categories: string[];
   initialDetail?: Awaited<ReturnType<typeof client.get>>;
@@ -142,11 +142,8 @@ function Detail({
     setError("");
     setNotice("");
   };
-  const reload = async (preserve: boolean, failure?: ClientError) => {
-    const result = await client.get(id);
+  const applyReload = (result: DropDetail, preserve: boolean) => {
     if (result.item.id !== id) throw new Error("Could not reload this drop.");
-    if (failure && detail && result.item.revision <= detail.item.revision)
-      throw failure;
     clearFeedback();
     setConfirmDelete(false);
     if (preserve && dirty && detail) {
@@ -155,15 +152,12 @@ function Detail({
       setDraft(merged.draft);
       setPending(merged.conflicts);
       if (!merged.conflicts.length)
-        setNotice("Latest version loaded. Review your edits before saving.");
+        setNotice("Latest version loaded. Review the fields below.");
     } else {
       applyDetail(result);
-      if (failure)
-        setNotice("This drop changed elsewhere. Latest version loaded.");
     }
     if (result.item.trashedAt && dirty && preserve)
       setNotice("This drop is in Trash. Restore it before saving your edits.");
-    onChange();
   };
   const load = async (preserve = false) => {
     if (actionLock.current) return;
@@ -171,7 +165,8 @@ function Detail({
     setBusy(true);
     clearFeedback();
     try {
-      await reload(preserve);
+      applyReload(await client.get(id), preserve);
+      onChange();
     } catch (e) {
       setError(message(e));
     } finally {
@@ -180,16 +175,20 @@ function Detail({
     }
   };
   const recover = async (failure: unknown) => {
-    if (failure instanceof ClientError && shouldRecheck(failure)) {
-      try {
-        await reload(true, failure);
-        return;
-      } catch (e) {
-        setError(message(e));
-        return;
-      }
+    try {
+      if (!detail) throw failure;
+      const latest = await readAfterFailure(
+        client,
+        id,
+        detail.item.revision,
+        failure,
+      );
+      applyReload(latest, true);
+      if (!dirty) setNotice("Latest version loaded.");
+      onChange();
+    } catch (e) {
+      setError(message(e));
     }
-    setError(message(failure));
   };
   const resolve = (field: EditField, useSaved: boolean) => {
     if (!detail) return;
@@ -636,8 +635,8 @@ function Detail({
                       setBusy(true);
                       clearFeedback();
                       try {
-                        await onRestore(detail.item);
-                        if (dirty) await reload(true);
+                        const restored = await onRestore(detail.item);
+                        if (dirty) applyReload(restored, true);
                         else onClose();
                       } catch (e) {
                         setError(message(e));

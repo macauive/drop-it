@@ -36,13 +36,32 @@ export function mergeDraft(base: Draft, mine: Draft, saved: Draft) {
   return { draft, conflicts };
 }
 
-// Some hosts deliver just the display text. Verify state with a read instead
-// of inferring a conflict from its wording or retrying a write.
-export function shouldRecheck(error: unknown) {
-  return (
-    error instanceof ClientError &&
-    (!error.code || error.code === "CONFLICT" || error.code === "IN_TRASH")
-  );
+// Text-only errors and missing write replies are inconclusive. Read once,
+// never replay the write, and require a newer version of the same drop.
+export async function readAfterFailure(
+  api: { get: (id: string) => Promise<Detail> },
+  id: string,
+  revision: number,
+  error: unknown,
+) {
+  if (
+    !(error instanceof ClientError) ||
+    (error.code &&
+      error.code !== "CONFLICT" &&
+      error.code !== "IN_TRASH" &&
+      error.code !== "WRITE_RESULT_UNKNOWN")
+  )
+    throw error;
+  const result = await api.get(id);
+  const { item, source } = result;
+  if (
+    item.id !== id ||
+    item.sourceId !== source.id ||
+    !Number.isSafeInteger(item.revision) ||
+    item.revision <= revision
+  )
+    throw error;
+  return result;
 }
 
 export async function restoreWithCheck(
@@ -54,17 +73,19 @@ export async function restoreWithCheck(
   revision: number,
 ) {
   try {
-    await api.restore(id, revision);
-    return "Drop restored.";
+    const detail = await api.restore(id, revision);
+    return { detail, notice: "Drop restored." };
   } catch (error) {
-    if (!shouldRecheck(error)) throw error;
-    const { item } = await api.get(id);
-    if (item.id !== id || item.revision <= revision) throw error;
-    if (item.trashedAt)
+    const detail = await readAfterFailure(api, id, revision, error);
+    if (detail.item.trashedAt)
       throw new ClientError(
         "This drop changed and is still in Trash. Review it before restoring.",
         "CONFLICT",
       );
-    return "This drop was already restored.";
+    const notice =
+      error instanceof ClientError && error.code === "WRITE_RESULT_UNKNOWN"
+        ? "This drop is back in your library."
+        : "This drop was already restored.";
+    return { detail, notice };
   }
 }

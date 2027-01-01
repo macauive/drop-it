@@ -2,7 +2,12 @@ import { searchResultSchema } from "../shared/mcp-results.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { draftFrom, mergeDraft, restoreWithCheck } from "../web/conflicts.js";
+import {
+  draftFrom,
+  mergeDraft,
+  readAfterFailure,
+  restoreWithCheck,
+} from "../web/conflicts.js";
 import {
   ClientError,
   EmbeddedController,
@@ -352,6 +357,90 @@ test("clearing tags and reverting a transcription are edits even on a second con
   assert.deepEqual(next.conflicts, ["tags"]);
 });
 
+test("rejected widget writes read the latest drop once without replaying", async (t) => {
+  const latest = {
+    item: { ...item, revision: 2, notes: "Tuesday", summary: "New summary" },
+    source,
+  };
+  const host = fakeHost({ structuredContent: latest });
+  const respond = host.bridge.callServerTool;
+  const calls: string[] = [];
+  host.bridge.callServerTool = async (request, options) => {
+    calls.push(request.name);
+    if (request.name !== "get_drop") throw new Error("Private host error");
+    assert.deepEqual(request.arguments, { id });
+    return respond(request, options);
+  };
+  const controller = new EmbeddedController(() => host.bridge);
+  t.after(() => controller.close());
+  const api = {
+    get: (id: string) => controller.call<typeof latest>("get_drop", { id }),
+    restore: (id: string, revision: number) =>
+      controller.call<typeof latest>("restore_drop", { id, revision }),
+  };
+  const base = draftFrom({ item, source });
+  const mine = { ...base, notes: "Friday" };
+  const saved = await controller
+    .call<typeof latest>("update_drop", { id, revision: 1, notes: mine.notes })
+    .catch((error) => {
+      assert.equal(error.code, "WRITE_RESULT_UNKNOWN");
+      assert.doesNotMatch(error.message, /Private host error/);
+      return readAfterFailure(api, id, 1, error);
+    });
+  assert.deepEqual(calls, ["update_drop", "get_drop"]);
+  assert.deepEqual(mergeDraft(base, mine, draftFrom(saved)), {
+    conflicts: ["notes"],
+    draft: { ...mine, summary: "New summary" },
+  });
+  calls.length = 0;
+  assert.deepEqual(await restoreWithCheck(api, id, 1), {
+    detail: latest,
+    notice: "This drop is back in your library.",
+  });
+  assert.deepEqual(calls, ["restore_drop", "get_drop"]);
+});
+
+test("missing replies never turn inconclusive reads into successful writes", async () => {
+  const failure = new ClientError("Unconfirmed", "WRITE_RESULT_UNKNOWN");
+  const restore = async () => { throw failure; };
+  for (const record of [
+    item,
+    { ...item, revision: 2, id: randomUUID() },
+    { ...item, revision: 2, sourceId: randomUUID() },
+    { ...item, revision: NaN },
+  ]) {
+    const get = async () => ({ item: record, source });
+    await assert.rejects(readAfterFailure({ get }, id, 1, failure), failure);
+    await assert.rejects(restoreWithCheck({ restore, get }, id, 1), failure);
+  }
+  const trashed = async () => ({
+    item: { ...item, revision: 2, trashedAt: stamp }, source,
+  });
+  await assert.rejects(restoreWithCheck({ restore, get: trashed }, id, 1), /still in Trash/);
+  let reads = 0;
+  const get = async () => {
+    reads++;
+    throw new ClientError("Read failed", "CONNECTION_FAILED");
+  };
+  await assert.rejects(restoreWithCheck({ restore, get }, id, 1), /Read failed/);
+  assert.equal(reads, 1);
+});
+
+test("connect failures, ordinary errors and unrelated tool failures skip recovery", async (t) => {
+  const host = fakeHost();
+  host.bridge.callServerTool = async () => { throw new Error("Unavailable"); };
+  const controller = new EmbeddedController(() => host.bridge);
+  t.after(() => controller.close());
+  const api = { get: async () => assert.fail("Unexpected verification read") };
+  for (const code of ["CONNECTION_FAILED", "NOT_FOUND", "FORBIDDEN", "INVALID_RESPONSE"]) {
+    const error = new ClientError("Failed", code);
+    await assert.rejects(readAfterFailure(api, id, 1, error), error);
+  }
+  for (const tool of ["save_drop", "get_drop", "wipe_drop"] as const) {
+    await assert.rejects(controller.call(tool, {}), { code: "CONNECTION_FAILED" });
+  }
+});
+
 test("restore verifies structured and text-only conflicts without a second write", async () => {
   for (const code of ["CONFLICT", undefined]) {
     let writes = 0;
@@ -365,7 +454,9 @@ test("restore verifies structured and text-only conflicts without a second write
         return { item: { ...item, revision: 2 }, source };
       },
     };
-    assert.equal(await restoreWithCheck(api, id, 1), "This drop was already restored.");
+    const result = await restoreWithCheck(api, id, 1);
+    assert.equal(result.notice, "This drop was already restored.");
+    assert.equal(result.detail.item.revision, 2);
     assert.equal(writes, 1);
   }
 });
@@ -384,7 +475,9 @@ test("restore never reports success for stale, missing, unrelated or still-trash
   await assert.rejects(restoreWithCheck({ restore, get: missing }, id, 1), /Gone/);
   const noRead = async () => { throw new Error("Unexpected read"); };
   await assert.rejects(restoreWithCheck({ restore: missing, get: noRead }, id, 1), /Gone/);
-  assert.equal(await restoreWithCheck({ restore: async () => ({ item, source }), get: noRead }, id, 1), "Drop restored.");
+  const result = await restoreWithCheck({ restore: async () => ({ item, source }), get: noRead }, id, 1);
+  assert.equal(result.notice, "Drop restored.");
+  assert.deepEqual(result.detail, { item, source });
 });
 
 test("safe duplicate details survive for review while arbitrary error fields are rejected", () => {

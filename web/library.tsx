@@ -466,7 +466,9 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     setNotice("");
     setUndo(null);
     try {
-      setNotice(await restoreWithCheck(client, item.id, item.revision));
+      const result = await restoreWithCheck(client, item.id, item.revision);
+      setNotice(result.notice);
+      return result.detail;
     } finally {
       // Detail, list and Undo must all invalidate a stale Trash page.
       refresh();
