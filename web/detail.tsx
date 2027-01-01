@@ -18,6 +18,14 @@ import {
   Pencil,
 } from "lucide-react";
 import { client, ClientError, embedded } from "./client.js";
+import {
+  draftFrom,
+  fieldLabels,
+  mergeDraft,
+  shouldRecheck,
+  type Draft,
+  type EditField,
+} from "./conflicts.js";
 import { useUnsavedChanges } from "./unsaved.js";
 import {
   message,
@@ -35,6 +43,7 @@ function Detail({
   onClose,
   onChange,
   onTrashed,
+  onRestore,
   dirtyRef,
   categories,
   initialDetail,
@@ -43,6 +52,7 @@ function Detail({
   onClose: () => void;
   dirtyRef: React.MutableRefObject<boolean>;
   onChange: () => void;
+  onRestore: (item: { id: string; revision: number }) => Promise<void>;
   onTrashed: (id: string, revision: number) => void;
   categories: string[];
   initialDetail?: Awaited<ReturnType<typeof client.get>>;
@@ -54,20 +64,33 @@ function Detail({
     [busy, setBusy] = useState(false),
     [editing, setEditing] = useState(false),
     [showTranscription, setShowTranscription] = useState(false),
-    [downloadNotice, setDownloadNotice] = useState(""),
+    [notice, setNotice] = useState(""),
     [confirmDelete, setConfirmDelete] = useState(false),
-    [conflict, setConflict] = useState(false),
-    [conflictReloaded, setConflictReloaded] = useState(false);
-  const [notes, setNotes] = useState(initialDetail?.item.notes ?? ""),
-    [title, setTitle] = useState(initialDetail?.item.title ?? ""),
-    [summary, setSummary] = useState(initialDetail?.item.summary ?? ""),
-    [tags, setTags] = useState(initialDetail?.item.tags.join(", ") ?? ""),
-    [category, setCategory] = useState(initialDetail?.item.category ?? ""),
-    [reviewedText, setReviewedText] = useState(
-      initialDetail?.item.reviewedTranscription ??
-        initialDetail?.source.originalText ??
-        "",
-    );
+    [pending, setPending] = useState<EditField[]>([]);
+  const [draft, setDraft] = useState<Draft>(() =>
+    initialDetail
+      ? draftFrom(initialDetail)
+      : {
+          title: "",
+          notes: "",
+          summary: "",
+          category: "",
+          tags: "",
+          reviewedText: "",
+        },
+  );
+  const { title, summary, category, tags, notes, reviewedText } = draft;
+  const edit = (field: EditField, value: string) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+    setNotice("");
+  };
+  const feedback = useRef<HTMLDivElement>(null);
+  const reviewing = pending.length > 0;
+  useLayoutEffect(() => {
+    if (busy || !(error || notice || pending.length)) return;
+    feedback.current?.focus({ preventScroll: true });
+    feedback.current?.scrollIntoView({ block: "start" });
+  }, [busy, error, notice, pending]);
   const parsedTags = tags
     .split(",")
     .map((v) => v.trim())
@@ -110,53 +133,70 @@ function Detail({
   const applyDetail = useCallback(
     (result: Awaited<ReturnType<typeof client.get>>) => {
       setDetail(result);
-      setNotes(result.item.notes);
-      setTitle(result.item.title);
-      setSummary(result.item.summary);
-      setTags(result.item.tags.join(", "));
-      setCategory(result.item.category);
-      setReviewedText(
-        result.item.reviewedTranscription ?? result.source.originalText,
-      );
+      setDraft(draftFrom(result));
+      setPending([]);
     },
     [],
   );
+  const clearFeedback = () => {
+    setError("");
+    setNotice("");
+  };
+  const reload = async (preserve: boolean, failure?: ClientError) => {
+    const result = await client.get(id);
+    if (result.item.id !== id) throw new Error("Could not reload this drop.");
+    if (failure && detail && result.item.revision <= detail.item.revision)
+      throw failure;
+    clearFeedback();
+    setConfirmDelete(false);
+    if (preserve && dirty && detail) {
+      const merged = mergeDraft(draftFrom(detail), draft, draftFrom(result));
+      setDetail(result);
+      setDraft(merged.draft);
+      setPending(merged.conflicts);
+      if (!merged.conflicts.length)
+        setNotice("Latest version loaded. Review your edits before saving.");
+    } else {
+      applyDetail(result);
+      if (failure)
+        setNotice("This drop changed elsewhere. Latest version loaded.");
+    }
+    if (result.item.trashedAt && dirty && preserve)
+      setNotice("This drop is in Trash. Restore it before saving your edits.");
+    onChange();
+  };
   const load = async (preserve = false) => {
     if (actionLock.current) return;
     actionLock.current = true;
     setBusy(true);
-    setError("");
-    setDownloadNotice("");
+    clearFeedback();
     try {
-      const result = await client.get(id);
-      applyDetail(result);
-      // Preserve only fields edited against the previous revision. Keeping every
-      // stale field would turn someone else's changes into apparent local edits.
-      if (preserve && detail) {
-        if (notes !== detail.item.notes) setNotes(notes);
-        if (title !== detail.item.title) setTitle(title);
-        if (summary !== detail.item.summary) setSummary(summary);
-        if (tags !== detail.item.tags.join(", ")) setTags(tags);
-        if (category !== detail.item.category) setCategory(category);
-        if (
-          reviewedText !==
-          (detail.item.reviewedTranscription ?? detail.source.originalText)
-        )
-          setReviewedText(reviewedText);
-        setConflictReloaded(conflict);
-        setDownloadNotice(
-          "Latest saved version loaded. Your edited fields are retained; compare them before saving again.",
-        );
-      } else {
-        setConflict(false);
-        setConflictReloaded(false);
-      }
+      await reload(preserve);
     } catch (e) {
       setError(message(e));
     } finally {
       setBusy(false);
       actionLock.current = false;
     }
+  };
+  const recover = async (failure: unknown) => {
+    if (failure instanceof ClientError && shouldRecheck(failure)) {
+      try {
+        await reload(true, failure);
+        return;
+      } catch (e) {
+        setError(message(e));
+        return;
+      }
+    }
+    setError(message(failure));
+  };
+  const resolve = (field: EditField, useSaved: boolean) => {
+    if (!detail) return;
+    if (useSaved) edit(field, draftFrom(detail)[field]);
+    setPending(pending.filter((key) => key !== field));
+    if (pending.length === 1)
+      setNotice("Comparison complete. Review the fields below.");
   };
   useEffect(() => {
     if (initialDetail) return;
@@ -177,10 +217,11 @@ function Detail({
     fields: Record<string, unknown>,
     finishEditing = false,
   ) => {
-    if (!detail || actionLock.current) return;
+    if (!detail || reviewing || detail.item.trashedAt || actionLock.current)
+      return;
     actionLock.current = true;
     setBusy(true);
-    setError("");
+    clearFeedback();
     try {
       const result = await client.update(id, {
         revision: detail.item.revision,
@@ -194,23 +235,11 @@ function Detail({
       });
       if (finishEditing) {
         setEditing(false);
-        setTitle(result.item.title);
-        setSummary(result.item.summary);
-        setCategory(result.item.category);
-        setTags(result.item.tags.join(", "));
+        setDraft(draftFrom(result));
       }
-      if ("notes" in fields) setNotes(result.item.notes);
-      if ("reviewedTranscription" in fields)
-        setReviewedText(
-          result.item.reviewedTranscription ?? result.source.originalText,
-        );
-      setConflict(false);
-      setConflictReloaded(false);
       onChange();
     } catch (e) {
-      setError(message(e));
-      setConflict(e instanceof ClientError && e.code === "CONFLICT");
-      setConflictReloaded(false);
+      await recover(e);
     } finally {
       setBusy(false);
       actionLock.current = false;
@@ -226,43 +255,69 @@ function Detail({
       {confirmation}
       <div className="panel-body">
         <fieldset disabled={busy} className="capture-fields">
-          <Alert text={error} />
-          {downloadNotice && <p role="status">{downloadNotice}</p>}
-          {(error || conflict) && (
-            <div className="actions">
-              <button disabled={busy} onClick={() => void load(true)}>
-                Load latest, keep my edits
-              </button>
-              <button disabled={busy} onClick={() => guard(() => void load())}>
-                Reload and discard edits
-              </button>
+          {(error || notice || reviewing) && (
+            <div className="detail-feedback" ref={feedback} tabIndex={-1}>
+              <Alert text={error} />
+              {notice && <p role="status">{notice}</p>}
+              {reviewing && detail && (
+                <section
+                  className="conflict-review"
+                  aria-label="Compare changes"
+                >
+                  <h3>Compare changes</h3>
+                  <p role="alert">
+                    This drop changed elsewhere. Choose which version to keep
+                    for each field before saving.
+                  </p>
+                  {pending.map((field) => (
+                    <div
+                      className="conflict-field"
+                      key={field}
+                      role="group"
+                      aria-label={fieldLabels[field]}
+                    >
+                      <h4>{fieldLabels[field]}</h4>
+                      <div className="conflict-values">
+                        <div>
+                          <strong>Latest saved</strong>
+                          <pre>
+                            {draftFrom(detail)[field] || <em>Empty</em>}
+                          </pre>
+                          <button
+                            type="button"
+                            onClick={() => resolve(field, true)}
+                          >
+                            Use saved
+                          </button>
+                        </div>
+                        <div>
+                          <strong>Your draft</strong>
+                          <pre>{draft[field] || <em>Empty</em>}</pre>
+                          <button
+                            type="button"
+                            onClick={() => resolve(field, false)}
+                          >
+                            Keep mine
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              )}
+              {(error || reviewing) && (
+                <div className="actions">
+                  {dirty && !reviewing && (
+                    <button onClick={() => void load(true)}>
+                      Load latest, keep my edits
+                    </button>
+                  )}
+                  <button onClick={() => guard(() => void load())}>
+                    {dirty ? "Reload and discard edits" : "Reload drop"}
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-          {conflict && detail && (
-            <details className="conflict-review" open>
-              <summary>
-                {conflictReloaded
-                  ? "Compare with the latest saved version"
-                  : "Last loaded version — load latest to compare"}
-              </summary>
-              <p>Title: {detail.item.title}</p>
-              <p>Summary: {detail.item.summary || "None"}</p>
-              <p>Pool: {detail.item.category}</p>
-              <p>Tags: {detail.item.tags.join(", ") || "None"}</p>
-              <p>Notes:</p>
-              <pre>{detail.item.notes || "None"}</pre>
-              <p>Reviewed transcription:</p>
-              <pre>
-                {detail.item.reviewedTranscription ??
-                  detail.source.originalText}
-              </pre>
-              <p>
-                Your edited fields stay below.{" "}
-                {conflictReloaded
-                  ? "Review the differences before reapplying them."
-                  : "This version may be out of date."}
-              </p>
-            </details>
           )}
           {!detail ? (
             !error && <Busy />
@@ -279,7 +334,7 @@ function Detail({
                   <SaveRibbon
                     name={detail.item.title}
                     saved={detail.item.isSaved}
-                    disabled={busy}
+                    disabled={busy || reviewing}
                     onClick={() =>
                       void update({ isSaved: !detail.item.isSaved })
                     }
@@ -295,13 +350,14 @@ function Detail({
                       guard(() => {
                         if (detail) {
                           applyDetail(detail);
-                          setSummary(detail.item.summary);
-                          setTags(detail.item.tags.join(", "));
-                          setCategory(detail.item.category);
+                          clearFeedback();
                         }
                         setEditing(false);
                       });
-                    else setEditing((v) => !v);
+                    else {
+                      clearFeedback();
+                      setEditing((v) => !v);
+                    }
                   }}
                 >
                   <Pencil size={16} />
@@ -338,7 +394,7 @@ function Detail({
                     Title
                     <input
                       value={title}
-                      onChange={(e) => setTitle(e.target.value)}
+                      onChange={(e) => edit("title", e.target.value)}
                       maxLength={200}
                       required
                     />
@@ -347,20 +403,20 @@ function Detail({
                     Summary
                     <textarea
                       value={summary}
-                      onChange={(e) => setSummary(e.target.value)}
+                      onChange={(e) => edit("summary", e.target.value)}
                       maxLength={4000}
                     />
                   </label>
                   <CategoryField
                     value={category}
-                    onChange={setCategory}
+                    onChange={(value) => edit("category", value)}
                     categories={categories}
                   />
                   <label>
                     Tags
                     <input
                       value={tags}
-                      onChange={(e) => setTags(e.target.value)}
+                      onChange={(e) => edit("tags", e.target.value)}
                       maxLength={502}
                       aria-invalid={tagsInvalid}
                     />
@@ -376,7 +432,7 @@ function Detail({
                       value={notes}
                       rows={3}
                       maxLength={8000}
-                      onChange={(e) => setNotes(e.target.value)}
+                      onChange={(e) => edit("notes", e.target.value)}
                     />
                   </label>
                   {(detail.source.hasFile || detail.source.originalText) && (
@@ -390,12 +446,12 @@ function Detail({
                         rows={6}
                         value={reviewedText}
                         maxLength={50000}
-                        onChange={(e) => setReviewedText(e.target.value)}
+                        onChange={(e) => edit("reviewedText", e.target.value)}
                       />
                       <button
                         type="button"
                         onClick={() =>
-                          setReviewedText(detail.source.originalText)
+                          edit("reviewedText", detail.source.originalText)
                         }
                       >
                         Use original transcription
@@ -404,7 +460,13 @@ function Detail({
                   )}
                   <button
                     className="primary"
-                    disabled={busy || tagsInvalid || !dirty}
+                    disabled={
+                      busy ||
+                      tagsInvalid ||
+                      !dirty ||
+                      reviewing ||
+                      !!detail.item.trashedAt
+                    }
                   >
                     Save changes
                   </button>
@@ -520,11 +582,11 @@ function Detail({
                         actionLock.current = true;
                         setBusy(true);
                         setError("");
-                        setDownloadNotice("");
+                        setNotice("");
                         try {
                           const result = await client.download(id);
                           if (result === "browser")
-                            setDownloadNotice(
+                            setNotice(
                               "Download the original from the Drop It page opened in your browser. Sign in there if prompted.",
                             );
                         } catch (error) {
@@ -567,22 +629,18 @@ function Detail({
               <div className="delete-area" ref={wipeConfirmation}>
                 {detail.item.trashedAt ? (
                   <button
-                    disabled={busy}
+                    disabled={busy || reviewing}
                     onClick={async () => {
                       if (actionLock.current) return;
                       actionLock.current = true;
                       setBusy(true);
-                      setError("");
+                      clearFeedback();
                       try {
-                        await client.restore(id, detail.item.revision);
-                        onChange();
-                        onClose();
+                        await onRestore(detail.item);
+                        if (dirty) await reload(true);
+                        else onClose();
                       } catch (e) {
                         setError(message(e));
-                        setConflict(
-                          e instanceof ClientError && e.code === "CONFLICT",
-                        );
-                        setConflictReloaded(false);
                       } finally {
                         setBusy(false);
                         actionLock.current = false;
@@ -613,18 +671,15 @@ function Detail({
                           if (actionLock.current) return;
                           actionLock.current = true;
                           setBusy(true);
-                          setError("");
+                          clearFeedback();
                           try {
                             await client.delete(id, detail.item.revision);
                             onTrashed(id, detail.item.revision + 1);
                             onChange();
                             onClose();
                           } catch (e) {
-                            setError(message(e));
-                            setConflict(
-                              e instanceof ClientError && e.code === "CONFLICT",
-                            );
-                            setConflictReloaded(false);
+                            setConfirmDelete(false);
+                            await recover(e);
                           } finally {
                             setBusy(false);
                             actionLock.current = false;
@@ -638,7 +693,7 @@ function Detail({
                 ) : (
                   <button
                     className="text-danger"
-                    disabled={busy}
+                    disabled={busy || reviewing}
                     onClick={() => setConfirmDelete(true)}
                   >
                     <Trash2 size={15} />

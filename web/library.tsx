@@ -6,6 +6,7 @@ import React, {
   useRef,
 } from "react";
 
+import { restoreWithCheck } from "./conflicts.js";
 import { DropPreview } from "./drop-preview.js";
 import { dropSummary } from "./drop-summary.js";
 import { PoolFilter, MovePool, TagFilter } from "./pool-filter.js";
@@ -461,12 +462,19 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
       setBookmarkBusy(null);
     }
   };
+  const restoreDrop = async (item: { id: string; revision: number }) => {
+    setNotice("");
+    setUndo(null);
+    try {
+      setNotice(await restoreWithCheck(client, item.id, item.revision));
+    } finally {
+      // Detail, list and Undo must all invalidate a stale Trash page.
+      refresh();
+    }
+  };
   const restore = async (item: { id: string; revision: number }) => {
     try {
-      await client.restore(item.id, item.revision);
-      setUndo(null);
-      setNotice("Drop restored.");
-      refresh();
+      await restoreDrop(item);
     } catch (e) {
       setNotice(message(e));
     }
@@ -487,6 +495,10 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
     view !== "All drops" || category || tag || after || before,
   );
   const hasSearch = Boolean(query || hasScopeFilters);
+  const emptyTrash =
+    view === "Trash" &&
+    data.counts.Trash === 0 &&
+    !(query || category || tag || after || before);
   const filters = [
     ...(category
       ? [{ label: `Pool: ${category}`, remove: () => setCategory("") }]
@@ -1106,6 +1118,14 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
                 </div>
               )}
             </>
+          ) : emptyTrash ? (
+            <div className="empty">
+              <span className="empty-icon">
+                <FolderOpen size={32} />
+              </span>
+              <h2>Trash is empty</h2>
+              <p>There are no drops to restore.</p>
+            </div>
           ) : (
             <div className="empty">
               <span className="empty-icon">
@@ -1233,6 +1253,7 @@ function Library({ onLogout }: { onLogout: (notice?: string) => void }) {
             hostDetail?.item.id === selected ? hostDetail : undefined
           }
           onClose={closeDrop}
+          onRestore={restoreDrop}
           dirtyRef={detailDirty}
           onTrashed={(id, revision) => {
             setUndo({ id, revision });

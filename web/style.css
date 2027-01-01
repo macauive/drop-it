@@ -1588,15 +1588,74 @@ html[data-theme="dark"] .getting-started {
 .help-links {
   margin-top: 16px;
 }
-.conflict-review {
-  padding: 14px;
-  background: #fff7e7;
-  border-radius: 6px;
-  margin-bottom: 16px;
+.detail-feedback {
+  /* Leave space for the sticky panel header when focusing a conflict. */
+  scroll-margin-block-start: 100px;
+  container-type: inline-size;
+  display: grid;
+  gap: 12px;
+  outline: none;
 }
-.conflict-review pre {
+.panel .edit-form > .primary:disabled {
+  position: static;
+}
+.detail-feedback :is(h3, h4, p, pre) {
+  margin: 0;
+}
+.detail-feedback > p {
+  border-left: 3px solid var(--accent);
+  padding-inline-start: 12px;
+}
+.conflict-review,
+.conflict-field {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.conflict-review h3 {
+  font-size: 18px;
+}
+.conflict-review p,
+.conflict-review strong {
+  color: var(--muted);
+}
+.conflict-field {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.conflict-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.conflict-values > div {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.conflict-values > div:last-child {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+}
+.conflict-values strong {
+  font-size: 13px;
+}
+.conflict-values pre {
+  font: inherit;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  max-height: 12rem;
+  overflow: auto;
+}
+@container (max-width: 345px) {
+  .conflict-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .transcription textarea,
 .draft-preview textarea {
@@ -1656,7 +1715,6 @@ html[data-theme="dark"] .source-text,
 html[data-theme="dark"] .upload-area,
 html[data-theme="dark"] .onboarding-notice,
 html[data-theme="dark"] .draft-preview,
-html[data-theme="dark"] .conflict-review,
 html[data-theme="dark"] .search,
 html[data-theme="dark"] .heading-count,
 html[data-theme="dark"] .recovery-code-panel,

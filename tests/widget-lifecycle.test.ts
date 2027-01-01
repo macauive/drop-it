@@ -2,6 +2,7 @@ import { searchResultSchema } from "../shared/mcp-results.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { draftFrom, mergeDraft, restoreWithCheck } from "../web/conflicts.js";
 import {
   ClientError,
   EmbeddedController,
@@ -306,6 +307,84 @@ test("host context changes update theme and fullscreen only when advertised", as
   });
   assert.equal(await controller.requestFullscreen(), false);
   await controller.close();
+});
+
+test("connector error wrappers preserve Drop It codes without accepting arbitrary fields", () => {
+  const body = { code: "CONFLICT", error: "Changed elsewhere" };
+  for (const extra of [{}, { error_code: "INVALID_ARGUMENT" }]) {
+    const error = responseError({ isError: true, structuredContent: { ...body, ...extra } });
+    assert.equal(error.code, "CONFLICT");
+    assert.equal(error.message, body.error);
+  }
+  for (const extra of [
+    { error_code: "CONFLICT" },
+    { error_code: 42 },
+    { error_code: "INVALID_ARGUMENT", unexpected: true },
+  ]) {
+    const error = responseError({ isError: true, structuredContent: { ...body, ...extra } });
+    assert.equal(error.code, undefined);
+    assert.notEqual(error.message, body.error);
+  }
+});
+
+test("draft recovery preserves local changes, updates untouched fields and flags only divergent edits", () => {
+  const base = draftFrom({ item, source });
+  const mine = { ...base, notes: "Friday", category: "Garden", title: "Herbs" };
+  const saved = { ...base, notes: "Thursday", summary: "Kitchen", title: "Herbs" };
+  const result = mergeDraft(base, mine, saved);
+  assert.deepEqual(result.conflicts, ["notes"]);
+  assert.deepEqual(result.draft, { ...mine, summary: "Kitchen" });
+  assert.deepEqual(mergeDraft(base, mine, mine).conflicts, []);
+  assert.deepEqual(mergeDraft(base, mine, base).draft, mine);
+});
+
+test("clearing tags and reverting a transcription are edits even on a second conflict", () => {
+  const base = draftFrom({
+    item: { ...item, tags: ["mint"], reviewedTranscription: "First" },
+    source,
+  });
+  const mine = { ...base, tags: "", reviewedText: source.originalText };
+  const saved = { ...base, tags: "sage", reviewedText: "Second" };
+  const first = mergeDraft(base, mine, saved);
+  assert.deepEqual(first.conflicts, ["tags", "reviewedText"]);
+  assert.deepEqual(first.draft, mine);
+  const next = mergeDraft(saved, first.draft, { ...saved, tags: "thyme" });
+  assert.deepEqual(next.conflicts, ["tags"]);
+});
+
+test("restore verifies structured and text-only conflicts without a second write", async () => {
+  for (const code of ["CONFLICT", undefined]) {
+    let writes = 0;
+    const api = {
+      restore: async () => {
+        writes++;
+        throw new ClientError("Changed", code);
+      },
+      get: async (key: string) => {
+        assert.equal(key, id);
+        return { item: { ...item, revision: 2 }, source };
+      },
+    };
+    assert.equal(await restoreWithCheck(api, id, 1), "This drop was already restored.");
+    assert.equal(writes, 1);
+  }
+});
+
+test("restore never reports success for stale, missing, unrelated or still-trashed records", async () => {
+  const restore = async () => { throw new ClientError("Changed", "CONFLICT"); };
+  for (const record of [
+    item,
+    { ...item, id: randomUUID(), revision: 2 },
+    { ...item, revision: 2, trashedAt: stamp },
+  ]) {
+    const get = async () => ({ item: record, source });
+    await assert.rejects(restoreWithCheck({ restore, get }, id, 1), ClientError);
+  }
+  const missing = async () => { throw new ClientError("Gone", "NOT_FOUND"); };
+  await assert.rejects(restoreWithCheck({ restore, get: missing }, id, 1), /Gone/);
+  const noRead = async () => { throw new Error("Unexpected read"); };
+  await assert.rejects(restoreWithCheck({ restore: missing, get: noRead }, id, 1), /Gone/);
+  assert.equal(await restoreWithCheck({ restore: async () => ({ item, source }), get: noRead }, id, 1), "Drop restored.");
 });
 
 test("safe duplicate details survive for review while arbitrary error fields are rejected", () => {

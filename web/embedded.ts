@@ -92,6 +92,8 @@ const contextSchema = z
 // error code. Keep the display boundary strict without hiding that guidance.
 const displayErrorSchema = mcpErrorSchema.extend({
   code: mcpErrorSchema.shape.code.optional(),
+  // The connector can annotate a tool failure. Only Drop It's code drives UI state.
+  error_code: z.literal("INVALID_ARGUMENT").optional(),
 });
 
 export function responseError(result: ToolResponse) {
