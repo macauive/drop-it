@@ -54,6 +54,46 @@ test("a short card keeps both endings visible after a temporary expansion", () =
   assert.equal(draft.scrollTop, 479);
 });
 
+test("rapid reflows do not turn a delayed clamp into a reader scroll", () => {
+  const pane = { scrollHeight: 400, clientHeight: 121, scrollTop: 279 };
+  const position = conflictScrollPosition(pane);
+  for (let cycle = 0; cycle < 3; cycle++) {
+    // The narrow card wraps the notes onto more lines.
+    pane.scrollHeight = 780;
+    pane.clientHeight = 40;
+    position.onResize();
+    assert.equal(pane.scrollTop, 740);
+
+    // The browser clamps at 179 in an intermediate layout. By the time
+    // scroll fires, the final layout is in place but the observer hasn't run.
+    pane.scrollTop = 179;
+    pane.scrollHeight = 400;
+    pane.clientHeight = 121;
+    position.onScroll();
+    position.onResize();
+    position.onScroll();
+    assert.equal(pane.scrollTop, 279);
+  }
+});
+
+test("a reader's partial offset survives a delayed clamp and can still change", () => {
+  const pane = { scrollHeight: 400, clientHeight: 121, scrollTop: 0 };
+  const position = conflictScrollPosition(pane);
+  pane.scrollTop = 210.5;
+  position.onScroll();
+  pane.scrollTop = 179;
+  pane.scrollHeight = 500;
+  position.onScroll();
+  position.onResize();
+  assert.equal(pane.scrollTop, 210.5);
+
+  pane.scrollTop = 64;
+  position.onScroll();
+  pane.scrollHeight = 400;
+  position.onResize();
+  assert.equal(pane.scrollTop, 64);
+});
+
 test("an expanded comparison that fits preserves the reader's previous position", () => {
   for (const top of [0, 65, 79]) {
     const pane = { scrollHeight: 200, clientHeight: 121, scrollTop: top };
