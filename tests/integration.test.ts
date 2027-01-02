@@ -549,8 +549,7 @@ test("MCP SDK client can discover tools, authenticate, and enforce read-only sco
     new URL("../dist/web/index.html", import.meta.url),
     "utf8",
   );
-  const build = createHash("sha256").update(html).digest("hex").slice(0, 24);
-  const uri = `ui://drop-it/library-${build}.html`;
+  const uri = "ui://drop-it/library-ceb3310bb348704ae4073632.html";
   for (const tool of tools.tools) {
     const renders = !["get_profile", "upload_source"].includes(tool.name);
     assert.deepEqual(

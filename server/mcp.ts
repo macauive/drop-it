@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   McpServer,
   ResourceTemplate,
@@ -44,10 +43,12 @@ const advertisedOutputs = Object.fromEntries(
   }),
 );
 
-// Hash the self-contained build once at startup, never per request or user.
+// Keep the existing staged address for compatible releases. The suffix is now
+// fixed. Only change it when the widget needs a new, incompatible contract.
+const LIBRARY_WIDGET_URI = "ui://drop-it/library-ceb3310bb348704ae4073632.html";
+
 export function prepareWidget(html: string) {
-  const build = createHash("sha256").update(html).digest("hex").slice(0, 24);
-  return { html, uri: `ui://drop-it/library-${build}.html` } as const;
+  return { html, uri: LIBRARY_WIDGET_URI } as const;
 }
 
 export function createMcpServer(

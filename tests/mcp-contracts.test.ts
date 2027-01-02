@@ -382,12 +382,15 @@ test("MCP errors preserve only safe duplicate details and scope failures never c
   }
 });
 
-test("all rendering tools share one build URI and legacy addresses retain the same sandbox", async () => {
+test("all rendering tools share the staged widget URI and legacy addresses retain the same sandbox", async () => {
   const { client, close } = await connect(fixture(), ["library:read"]);
   try {
     const { tools } = await client.listTools();
     const widget = prepareWidget("<html>synthetic</html>");
-    assert.match(widget.uri, /^ui:\/\/drop-it\/library-[a-f0-9]{24}\.html$/);
+    assert.equal(
+      widget.uri,
+      "ui://drop-it/library-ceb3310bb348704ae4073632.html",
+    );
     for (const tool of tools) {
       const renders = !["upload_source", "get_profile"].includes(tool.name);
       assert.deepEqual(
@@ -407,8 +410,16 @@ test("all rendering tools share one build URI and legacy addresses retain the sa
       domain: "https://synthetic.example.test",
       csp: { connectDomains: [], resourceDomains: [] },
     });
-    for (const version of ["6", "7", "7.1", "7.2", "7.3", "8"]) {
-      const uri = `ui://drop-it/library-v${version}.html`;
+    for (const version of [
+      "v6",
+      "v7",
+      "v7.1",
+      "v7.2",
+      "v7.3",
+      "v8",
+      "0123456789abcdef01234567",
+    ]) {
+      const uri = `ui://drop-it/library-${version}.html`;
       const { contents } = await client.readResource({ uri });
       assert.deepEqual(contents, [{ ...current, uri }]);
     }
@@ -417,43 +428,35 @@ test("all rendering tools share one build URI and legacy addresses retain the sa
   }
 });
 
-test("a warm widget cache loads changed assets and old descriptors can still read the current build", async () => {
-  const cache = new Map<string, string>();
+test("compatible UI changes and rollbacks preserve discovery and serve current HTML on a fresh read", async () => {
   const original = "<style>body{color:blue}</style><script>start()</script>";
-  let previous = "";
+  const { uri } = prepareWidget(original);
+  let baseline: unknown;
   for (const html of [
     original,
     original,
     original.replace("blue", "red"),
-    original,
     original.replace("start", "run"),
     original + "<main></main>",
+    original,
   ]) {
     const { client, close } = await connect(fixture(), ["library:read"], html);
     try {
-      const { tools } = await client.listTools();
-      const search = tools.find((tool) => tool.name === "search_drops");
-      const { resourceUri } = z
-        .object({ resourceUri: z.string() })
-        .parse(search?._meta?.ui);
-      if (!cache.has(resourceUri)) {
-        const { contents } = await client.readResource({ uri: resourceUri });
-        assert.ok("text" in contents[0]);
-        cache.set(resourceUri, contents[0].text);
-      }
-      assert.equal(cache.get(resourceUri), html);
-      if (previous) {
-        const { contents } = await client.readResource({ uri: previous });
-        assert.equal(contents[0].uri, previous);
-        assert.ok("text" in contents[0]);
-        assert.equal(contents[0].text, html);
-      }
-      previous = resourceUri;
+      const discovery = {
+        tools: await client.listTools(),
+        resources: await client.listResources(),
+        templates: await client.listResourceTemplates(),
+      };
+      baseline ??= discovery;
+      assert.deepEqual(discovery, baseline);
+      const { contents } = await client.readResource({ uri });
+      assert.equal(contents[0].uri, uri);
+      assert.ok("text" in contents[0]);
+      assert.equal(contents[0].text, html);
     } finally {
       await close();
     }
   }
-  assert.equal(cache.size, 4);
 });
 
 test("unrecognized build addresses cannot select arbitrary resources", async () => {
