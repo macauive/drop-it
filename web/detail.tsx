@@ -18,6 +18,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { client, embedded, type Detail as DropDetail } from "./client.js";
+import { preserveConflictScroll } from "./conflict-scroll.js";
 import {
   draftFrom,
   fieldLabels,
@@ -297,7 +298,9 @@ function Detail({
                       <div className="conflict-values">
                         <div>
                           <strong>Latest saved</strong>
-                          <pre>
+                          <pre
+                            ref={embedded ? preserveConflictScroll : undefined}
+                          >
                             {draftFrom(detail)[field] || <em>Empty</em>}
                           </pre>
                           <button
@@ -309,7 +312,11 @@ function Detail({
                         </div>
                         <div>
                           <strong>Your draft</strong>
-                          <pre>{draft[field] || <em>Empty</em>}</pre>
+                          <pre
+                            ref={embedded ? preserveConflictScroll : undefined}
+                          >
+                            {draft[field] || <em>Empty</em>}
+                          </pre>
                           <button
                             type="button"
                             onClick={() => resolve(field, false)}

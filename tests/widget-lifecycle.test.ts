@@ -2,6 +2,7 @@ import { searchResultSchema } from "../shared/mcp-results.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { conflictScrollPosition } from "../web/conflict-scroll.js";
 import {
   draftFrom,
   mergeDraft,
@@ -19,6 +20,58 @@ import {
   type ToolResponse,
 } from "../web/embedded.js";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+
+test("a short card keeps both endings visible after a temporary expansion", () => {
+  const saved = { scrollHeight: 400, clientHeight: 121, scrollTop: 0 };
+  const draft = { ...saved };
+  const left = conflictScrollPosition(saved);
+  const right = conflictScrollPosition(draft);
+  saved.scrollTop = 279;
+  draft.scrollTop = 278.5;
+  left.onScroll();
+  right.onScroll();
+  for (const pane of [saved, draft]) {
+    pane.clientHeight = 168;
+    pane.scrollTop = 232; // Native scroll range contracts before resize delivery.
+  }
+  left.onScroll();
+  left.onResize();
+  right.onResize();
+  right.onScroll();
+  saved.clientHeight = draft.clientHeight = 121;
+  left.onResize();
+  right.onResize();
+  assert.equal(saved.scrollTop, 279);
+  assert.equal(draft.scrollTop, 279);
+
+  // Moving back up in one pane releases only that pane's end position.
+  saved.scrollTop = 90;
+  left.onScroll();
+  saved.scrollHeight = draft.scrollHeight = 600;
+  left.onResize();
+  right.onResize();
+  assert.equal(saved.scrollTop, 90);
+  assert.equal(draft.scrollTop, 479);
+});
+
+test("an expanded comparison that fits preserves the reader's previous position", () => {
+  for (const top of [0, 65, 79]) {
+    const pane = { scrollHeight: 200, clientHeight: 121, scrollTop: top };
+    const position = conflictScrollPosition(pane);
+    pane.clientHeight = 200;
+    pane.scrollTop = 0;
+    position.onScroll();
+    position.onResize();
+    pane.clientHeight = 100;
+    position.onResize();
+    assert.equal(pane.scrollTop, top === 79 ? 100 : top);
+  }
+  const short = { scrollHeight: 100, clientHeight: 100, scrollTop: 0 };
+  const position = conflictScrollPosition(short);
+  short.clientHeight = 40;
+  position.onResize();
+  assert.equal(short.scrollTop, 0);
+});
 
 const id = randomUUID(),
   sourceId = randomUUID(),
