@@ -28,7 +28,7 @@ import { Auth } from "./auth.js";
 import { EmailAuth } from "./email-auth.js";
 import { resendEmailSender, type EmailSender } from "./email-delivery.js";
 import { Library } from "./library.js";
-import { createMcpServer } from "./mcp.js";
+import { createMcpServer, prepareWidget } from "./mcp.js";
 import { AppError } from "./errors.js";
 import {
   idSchema,
@@ -78,6 +78,7 @@ export function createApp(
   browserHtml = html,
 ) {
   const app = express();
+  const widget = prepareWidget(html);
   if (config.production) app.use(observeRequests);
   const auth = new Auth(db, config);
   const onboarding = new Onboarding(db, config);
@@ -799,7 +800,7 @@ export function createApp(
           return;
         }
       }
-      const server = createMcpServer(library, config, html, owner, scopes);
+      const server = createMcpServer(library, config, widget, owner, scopes);
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

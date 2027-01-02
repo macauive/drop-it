@@ -123,6 +123,7 @@ function Alert({ text }: { text: string }) {
 
 function Panel({
   title,
+  headerAction,
   onClose,
   children,
   onPaste,
@@ -130,6 +131,7 @@ function Panel({
 }: {
   back?: { label: string; disabled: boolean; onClick: () => void };
   title: string;
+  headerAction?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   onPaste?: React.ClipboardEventHandler<HTMLDialogElement>;
@@ -152,6 +154,8 @@ function Panel({
       className="panel"
       onPaste={onPaste}
       onCancel={(e) => {
+        // Escape in a nested confirmation belongs to that dialog alone.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}
@@ -182,6 +186,7 @@ function Panel({
           </button>
         )}
         <span>{title}</span>
+        {headerAction}
         <button
           className="icon-button"
           aria-label="Close panel"

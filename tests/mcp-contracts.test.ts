@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createMcpServer } from "../server/mcp.js";
+import { createMcpServer, prepareWidget } from "../server/mcp.js";
 import type { Library } from "../server/library.js";
 import type { Config } from "../server/config.js";
 import { AppError } from "../server/errors.js";
@@ -83,6 +83,7 @@ const fixture = () => ({
 async function connect(
   library = fixture(),
   scopes = ["library:read", "library:write"],
+  html = "<html>synthetic</html>",
 ) {
   const server = createMcpServer(
     library as unknown as Library,
@@ -90,7 +91,7 @@ async function connect(
       origin: "https://synthetic.example.test",
       local: false,
     } as Config,
-    "<html>synthetic</html>",
+    prepareWidget(html),
     owner,
     scopes,
   );
@@ -378,5 +379,99 @@ test("MCP errors preserve only safe duplicate details and scope failures never c
     assert.ok(result._meta?.["mcp/www_authenticate"]);
   } finally {
     await denied.close();
+  }
+});
+
+test("all rendering tools share one build URI and legacy addresses retain the same sandbox", async () => {
+  const { client, close } = await connect(fixture(), ["library:read"]);
+  try {
+    const { tools } = await client.listTools();
+    const widget = prepareWidget("<html>synthetic</html>");
+    assert.match(widget.uri, /^ui:\/\/drop-it\/library-[a-f0-9]{24}\.html$/);
+    for (const tool of tools) {
+      const renders = !["upload_source", "get_profile"].includes(tool.name);
+      assert.deepEqual(
+        tool._meta?.ui,
+        renders ? { resourceUri: widget.uri } : undefined,
+        tool.name,
+      );
+    }
+    const { resources } = await client.listResources();
+    assert.equal(resources.filter((r) => r.uri === widget.uri).length, 1);
+    const current = (await client.readResource({ uri: widget.uri })).contents[0];
+    assert.equal(current.mimeType, "text/html;profile=mcp-app");
+    assert.ok("text" in current);
+    assert.equal(current.text, widget.html);
+    assert.deepEqual(current._meta?.ui, {
+      prefersBorder: true,
+      domain: "https://synthetic.example.test",
+      csp: { connectDomains: [], resourceDomains: [] },
+    });
+    for (const version of ["6", "7", "7.1", "7.2", "7.3", "8"]) {
+      const uri = `ui://drop-it/library-v${version}.html`;
+      const { contents } = await client.readResource({ uri });
+      assert.deepEqual(contents, [{ ...current, uri }]);
+    }
+  } finally {
+    await close();
+  }
+});
+
+test("a warm widget cache loads changed assets and old descriptors can still read the current build", async () => {
+  const cache = new Map<string, string>();
+  const original = "<style>body{color:blue}</style><script>start()</script>";
+  let previous = "";
+  for (const html of [
+    original,
+    original,
+    original.replace("blue", "red"),
+    original,
+    original.replace("start", "run"),
+    original + "<main></main>",
+  ]) {
+    const { client, close } = await connect(fixture(), ["library:read"], html);
+    try {
+      const { tools } = await client.listTools();
+      const search = tools.find((tool) => tool.name === "search_drops");
+      const { resourceUri } = z
+        .object({ resourceUri: z.string() })
+        .parse(search?._meta?.ui);
+      if (!cache.has(resourceUri)) {
+        const { contents } = await client.readResource({ uri: resourceUri });
+        assert.ok("text" in contents[0]);
+        cache.set(resourceUri, contents[0].text);
+      }
+      assert.equal(cache.get(resourceUri), html);
+      if (previous) {
+        const { contents } = await client.readResource({ uri: previous });
+        assert.equal(contents[0].uri, previous);
+        assert.ok("text" in contents[0]);
+        assert.equal(contents[0].text, html);
+      }
+      previous = resourceUri;
+    } finally {
+      await close();
+    }
+  }
+  assert.equal(cache.size, 4);
+});
+
+test("unrecognized build addresses cannot select arbitrary resources", async () => {
+  const { client, close } = await connect();
+  try {
+    for (const key of [
+      "v99",
+      "abcd",
+      "g".repeat(24),
+      "a".repeat(25),
+      "a".repeat(24) + ".html?x=1",
+      "a%2fb",
+    ]) {
+      await assert.rejects(
+        client.readResource({ uri: `ui://drop-it/library-${key}.html` }),
+      );
+    }
+  } finally {
+    await close();
   }
 });

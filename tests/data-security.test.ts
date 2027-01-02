@@ -12,7 +12,7 @@ import { detailResultSchema } from "../shared/mcp-results.js";
 import { responseError } from "../web/embedded.js";
 import { openDatabase, migrate, type Database } from "../server/db.js";
 import { Library } from "../server/library.js";
-import { createMcpServer } from "../server/mcp.js";
+import { createMcpServer, prepareWidget } from "../server/mcp.js";
 import { cleanupExpired } from "../server/maintenance.js";
 import { AppError } from "../server/errors.js";
 import { similarity } from "../server/semantic.js";
@@ -238,7 +238,7 @@ async function mcpClient(
   const server = createMcpServer(
     library,
     config,
-    "<html></html>",
+    prepareWidget("<html></html>"),
     connectedOwner,
     scopes,
   );

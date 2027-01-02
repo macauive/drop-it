@@ -244,9 +244,26 @@ function Detail({
       actionLock.current = false;
     }
   };
+  const compareInHeader = embedded && reviewing;
+  const reloadButton = (
+    <button
+      type="button"
+      className={compareInHeader ? "compare-reload" : undefined}
+      disabled={busy}
+      onClick={() => guard(() => void load())}
+      title={dirty ? "Reload and discard edits" : undefined}
+    >
+      {dirty
+        ? compareInHeader
+          ? "Discard edits"
+          : "Reload and discard edits"
+        : "Reload drop"}
+    </button>
+  );
   return (
     <Panel
-      title={embedded && reviewing ? "Compare changes" : "Drop"}
+      title={compareInHeader ? "Compare changes" : "Drop"}
+      headerAction={compareInHeader && reloadButton}
       onClose={() => {
         if (!actionLock.current) guard(onClose);
       }}
@@ -305,16 +322,14 @@ function Detail({
                   ))}
                 </section>
               )}
-              {(error || reviewing) && (
+              {!compareInHeader && (error || reviewing) && (
                 <div className="actions">
                   {dirty && !reviewing && (
                     <button onClick={() => void load(true)}>
                       Load latest, keep my edits
                     </button>
                   )}
-                  <button onClick={() => guard(() => void load())}>
-                    {dirty ? "Reload and discard edits" : "Reload drop"}
-                  </button>
+                  {reloadButton}
                 </div>
               )}
             </div>

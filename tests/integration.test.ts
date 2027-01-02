@@ -545,14 +545,25 @@ test("MCP SDK client can discover tools, authenticate, and enforce read-only sco
     arguments: { source: { originalText: "Must not call AI" } },
   });
   assert.equal(draftDenied.isError, true);
-  const uri = "ui://drop-it/library-v7.3.html";
+  const html = await readFile(
+    new URL("../dist/web/index.html", import.meta.url),
+    "utf8",
+  );
+  const build = createHash("sha256").update(html).digest("hex").slice(0, 24);
+  const uri = `ui://drop-it/library-${build}.html`;
   for (const tool of tools.tools) {
     const renders = !["get_profile", "upload_source"].includes(tool.name);
-    assert.deepEqual(tool._meta?.ui, renders ? { resourceUri: uri } : undefined, tool.name);
+    assert.deepEqual(
+      tool._meta?.ui,
+      renders ? { resourceUri: uri } : undefined,
+      tool.name,
+    );
   }
   const resource = await client.readResource({ uri });
   assert.equal(resource.contents[0].uri, uri);
-  for (const version of ["v7.2", "v7.1", "v7", "v6"]) {
+  assert.ok("text" in resource.contents[0]);
+  assert.ok(resource.contents[0].text === html);
+  for (const version of ["v8", "v7.3", "v7.2", "v7.1", "v7", "v6"]) {
     const previous = `ui://drop-it/library-${version}.html`;
     const legacy = await client.readResource({ uri: previous });
     assert.deepEqual(legacy.contents, [{ ...resource.contents[0], uri: previous }]);

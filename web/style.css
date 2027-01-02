@@ -1684,6 +1684,26 @@ html[data-display-mode="inline"] .embedded .mobile-view {
 html[data-display-mode="inline"] .embedded .panel {
   max-height: 85dvh;
 }
+/* Keep the guarded discard action reachable even with several conflicts. */
+.embedded .panel-header .compare-reload {
+  width: auto;
+  margin-inline-start: auto;
+  margin-inline-end: 8px;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.embedded .panel-header:has(.compare-reload) {
+  padding-inline-end: 8px;
+}
+.embedded .discard-dialog {
+  padding: 16px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+.embedded .discard-dialog h2 {
+  margin-top: 0;
+}
 /* Keep the first pair of choices in view when a short card opens a conflict.
    Long values scroll independently so neither button moves out of reach. */
 @media (max-height: 600px) {
@@ -1691,7 +1711,8 @@ html[data-display-mode="inline"] .embedded .panel {
     max-height: 100dvh;
 
     .panel-header {
-      padding: clamp(2px, 5dvh - 12px, 12px) 16px;
+      padding-block: clamp(2px, 5dvh - 12px, 12px);
+      padding-inline-start: 12px;
     }
     .panel-body {
       padding: 10px 16px;
